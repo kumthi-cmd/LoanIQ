@@ -72,8 +72,9 @@ One entry per step, newest first. Copy the template for each new step.
     the GFEE column's filter hooks, the card's net-rate line.
   - End to end: 35 tests, unchanged in number. The hover test now checks Buy-up /
     Buy-down and the net-rate line, and the run shows 14 commentary lines.
-  - Live eval on Claude Haiku 5.5: not run yet. No API key was set in the build
-    session (roadmap follow-up).
+  - Live eval on Claude Haiku 5.5 (`docs/evals/2026-11-28-6d.json`, run after the
+    build session once a key was set): 30 of 30, including both new 6d questions,
+    $0.0076 in all, $0.00025 a question, 3.4 s on average, no fallbacks.
 - My take:
 
 ## Step 6c, the Price Grid screen (2026-11-28)

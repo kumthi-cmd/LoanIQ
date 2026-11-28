@@ -122,8 +122,8 @@ From Step 6d (per-loan fees and the net-rate coupons, 2026-11-28):
   ['gfee_pct', 'sfee_pct'] column"). Regenerate it with
   `.venv\Scripts\python.exe -m app.loan_tape_gen` from backend\ (CI and the Docker
   image always build a fresh tape).
-- The live eval of the 6d golden questions on Claude Haiku 5.5 is still to run (no API
-  key in the build session).
+- Done: live eval of the 6d golden questions on Claude Haiku 5.5, 30 of 30
+  (docs/evals/2026-11-28-6d.json).
 
 From Step 6c (the Price Grid screen, 2026-11-28):
 - Best Execution (6e/6f) can link each priced slot back to its cell on the Price Grid.
