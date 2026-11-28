@@ -1,0 +1,51 @@
+{
+  "_about": "Visitor-facing words for best execution (Step 6e). The server fills every {placeholder} with real values from the run; no number is written here. steps: the running commentary, one entry per step in run order ('name' while the step runs, 'line' once it is done). executions: how a winning execution is named (TBA, or a spec story's label from content/slotting.json). sides: the two coupons. blocked: why a coupon is not priced for an agency. reasons: why a loan is not priced (slotting's own reasons come from content/slotting.json; no_price is best execution's own). The multiples live in backend/app/config/pricing.toml [bestex]; terms are defined in content/glossary.json. Everything is illustrative.",
+  "steps": {
+    "load_slots": {"name": "Loading the slotted tape", "line": "Loaded {loans} loans: {slotted} slotted to price, {not_slotted} not slotted and so not priced"},
+    "load_prices": {"name": "Loading today's price file", "line": "Price file as of {as_of} ({source}, {status}): Current is {current}"},
+    "options": {"name": "Building each loan's options", "line": "Built {options} options for {priced} loans: buy-up and buy-down coupon x TBA and each spec story; {buy_up_only} {agencies} loans priced at the buy-up coupon only; {no_price} with a coupon off the price grid"},
+    "tba": {"name": "Pricing TBA at both coupons", "line": "TBA prices from the Current column at {coupons} coupons; {model_only} options sit on model-only coupons, still priced and flagged"},
+    "payups": {"name": "Adding spec pay-ups", "line": "{story_options} spec-story options priced; {zero} of them earn no pay-up on discount coupons, where slow prepayment is worth little"},
+    "coupon_gap": {"name": "Pricing excess and shortfall", "line": "Excess sold and shortfall bought at the illustrative multiples: {multiples}", "item": "{agency} buy-up {up}x, buy-down {down}x", "item_up_only": "{agency} buy-up {up}x, no buy-down"},
+    "winners": {"name": "Picking the best execution", "line": "Highest all-in price per loan: {tba} TBA and {spec} spec pools; {buy_up} at the buy-up coupon, {buy_down} at the buy-down coupon"},
+    "pickup": {"name": "Measuring pickup over TBA", "line": "Pickup over delivering everything TBA: ${pickup_usd} ({pickup_bps} bps) on ${priced_upb} of priced UPB"},
+    "write": {"name": "Publishing the result", "line": "Best execution ready for {priced} loans; {not_priced} not priced"}
+  },
+  "current": {
+    "one": "{label} for every product",
+    "item": "{label} for {products}"
+  },
+  "curve_status": {
+    "live": "today's Treasury curve",
+    "cached": "an earlier Treasury curve, Treasury unreachable",
+    "fixture": "the bundled sample curve"
+  },
+  "executions": {
+    "TBA": "TBA"
+  },
+  "sides": {
+    "buy_up": "Buy-up",
+    "buy_down": "Buy-down"
+  },
+  "blocked": {
+    "buy_down_not_allowed": {
+      "text": "{agency} allows no buy-down.",
+      "by_agency": {
+        "GNMA II": "Not deliverable: a Ginnie Mae II loan's note rate must be at least 25 bps above its pool coupon (19 bps servicing + 6 bps guaranty fee), and this coupon is above the loan's net rate."
+      }
+    }
+  },
+  "reasons": {
+    "not_slotted": "Not priced: {short}",
+    "no_price": {
+      "short": "No price",
+      "text": "The price file has no Current price for this loan's {product} {coupon} coupon."
+    }
+  },
+  "errors": {
+    "busy": "Best Execution is already running on this tape. Wait for it to finish, then try again.",
+    "failed": "Best Execution stopped before it finished. The last finished result is unchanged.",
+    "not_slotted": "Run Product Slotting first: Best Execution prices each loan's slots.",
+    "no_prices": "No price file today: {error}"
+  }
+}

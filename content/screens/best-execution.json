@@ -1,0 +1,4 @@
+{
+  "_about": "The glossary terms the Best Execution explanation offers (the first is shown open). The explanation itself is in best-execution.md; definitions are in content/glossary.json. Read by the SPA from Step 6f.",
+  "terms": ["Best execution", "All-in price (AIP)", "Pay-up", "Buy-up coupon", "Buy-down coupon", "Buy-up multiple", "Buy-down multiple", "Pickup", "Not priced", "Model-only", "Current month", "GNMA II"]
+}

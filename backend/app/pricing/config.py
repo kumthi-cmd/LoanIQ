@@ -8,7 +8,8 @@ BUSINESS: one checked set of pricing settings. A product that slotting does not
   know (a typo like "UMBS" "35Y"), a Treasury tenor the feed does not publish, or a
   spec story with no pay-up stops the app at start-up, instead of quietly pricing
   nothing or pricing the wrong row. Since Step 6b the same goes for the SIFMA
-  calendar (a product with no class, a missing month) and the drop's settings.
+  calendar (a product with no class, a missing month) and the drop's settings,
+  and since Step 6e best execution's buy-up and buy-down multiples per agency.
 TECH:
   - tomllib (Python's built-in TOML reader) gives plain dicts and floats. Every
     number becomes Decimal(str(x)), so 1.35 stays exactly 1.35 (a float would be
@@ -35,7 +36,7 @@ from app.spec_stories import Story
 PRICING_PATH = Path(__file__).resolve().parent.parent / "config" / "pricing.toml"
 SOURCES = ("model", "file", "vendor")
 
-TOP_KEYS = {"source", "treasury", "grid", "payup_curve", "product", "drop", "settlement"}
+TOP_KEYS = {"source", "treasury", "grid", "payup_curve", "product", "drop", "settlement", "bestex"}
 TREASURY_KEYS = {"url", "data", "timezone", "timeout_seconds", "max_bytes", "retry_minutes"}
 GRID_KEYS = {"months", "coupon_min_pct", "coupon_max_pct", "price_increment_32nds",
              "floor_price_pts"}
@@ -44,6 +45,9 @@ PRODUCT_KEYS = {"name", "agency", "term", "anchor_tenor", "spread_pct",
                 "duration_pts_per_pct", "premium_cap_pts", "traded_below_pct",
                 "traded_above_pct", "sifma_class"}
 DROP_KEYS = {"financing_tenor", "financing_spread_pct", "cpr_floor_pct", "cpr_ceiling_pct"}
+# TECH: [bestex.<agency>] keys (Step 6e); buy_down_multiple only when buy-down is allowed.
+BESTEX_KEYS = {"buy_up_multiple", "buy_down_allowed"}
+BESTEX_DOWN_KEY = "buy_down_multiple"
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,26 @@ class DropConfig:
 
 
 @dataclass(frozen=True)
+class Execution:
+    """One agency's best-execution multiples (Step 6e), points per 1.00 percent of coupon.
+
+    BUSINESS: buy_up_multiple values the excess a loan keeps at its buy-up coupon
+      (+ excess x multiple); buy_down_multiple prices the shortfall at its buy-down
+      coupon (- shortfall x multiple). None means the agency does not allow a
+      buy-down (GNMA II: the note rate must sit at least 25 bps above the pool
+      coupon). All illustrative.
+    """
+    agency: str
+    buy_up_multiple: Decimal
+    buy_down_multiple: Decimal | None
+
+    @property
+    def buy_down_allowed(self) -> bool:
+        """BUSINESS: can a loan of this agency go into the coupon above its net rate."""
+        return self.buy_down_multiple is not None
+
+
+@dataclass(frozen=True)
 class PricingConfig:
     """Every pricing setting, checked, plus the stories to price pay-ups for.
 
@@ -111,6 +135,7 @@ class PricingConfig:
       {"30Y", "20Y", "15Y"}), read from its products through slotting's terms.
       calendar is SIFMA's settlement dates by class (settlement.py);
       min_months_ahead is how many months must remain before a test complains.
+      executions maps each agency to its best-execution multiples (Step 6e).
     """
     source: str
     treasury: TreasuryConfig
@@ -126,6 +151,7 @@ class PricingConfig:
     drop: DropConfig
     calendar: Calendar
     min_months_ahead: int
+    executions: dict[str, Execution]
 
     @property
     def anchor_tenors(self) -> tuple[str, ...]:
@@ -225,6 +251,41 @@ def load_product(raw: Any, rules: SlottingRules, calendar: Calendar) -> ProductC
                          p["sifma_class"])
 
 
+def load_execution(agency: str, raw: Any) -> Execution:
+    """One [bestex.<agency>] table -> Execution.
+
+    BUSINESS: buying a coupon down must cost more per bp than buying up earns, so
+      buy_down_multiple must be above buy_up_multiple. An agency that allows no
+      buy-down (GNMA II) must not carry a buy-down multiple, so no one reads a
+      number that is never used.
+    TECH: buy_down_allowed must be a real TOML boolean, not 0 or 1.
+    """
+    where = f"bestex {agency}"
+    allowed = raw.get("buy_down_allowed") if isinstance(raw, dict) else None
+    if not isinstance(allowed, bool):
+        raise ValueError(f"Pricing {where}: buy_down_allowed must be true or false")
+    t = exact_keys(where, raw, BESTEX_KEYS | ({BESTEX_DOWN_KEY} if allowed else set()))
+    up = number(where, t, "buy_up_multiple")
+    if not allowed:
+        return Execution(agency, up, None)
+    down = number(where, t, BESTEX_DOWN_KEY)
+    if down <= up:
+        raise ValueError(f"Pricing {where}: buy_down_multiple must be above buy_up_multiple")
+    return Execution(agency, up, down)
+
+
+def load_executions(raw: Any, rules: SlottingRules) -> dict[str, Execution]:
+    """[bestex] -> agency -> Execution, one table for every slotting agency.
+
+    BUSINESS: an agency with no multiples would leave its loans unpriceable; a
+      table for an agency slotting does not know is a typo. Both stop the app.
+    """
+    if not isinstance(raw, dict) or set(raw) != set(rules.agency_names):
+        got = sorted(raw) if isinstance(raw, dict) else raw
+        raise ValueError(f"Pricing bestex: one table per agency, exactly {rules.agency_names}, got {got}")
+    return {a: load_execution(a, raw[a]) for a in rules.agency_names}
+
+
 def priced_stories(stories: tuple[Story, ...]) -> tuple[Story, ...]:
     """Every spec story, refusing one without a pay-up.
 
@@ -273,4 +334,4 @@ def load_pricing_config(rules: SlottingRules, path: Path = PRICING_PATH) -> Pric
         start, full, products, priced_stories(rules.stories),
         {s.name: frozenset(rules.terms[p] for p in s.products if p in rules.terms)
          for s in rules.stories},
-        load_drop(raw["drop"]), calendar, ahead)
+        load_drop(raw["drop"]), calendar, ahead, load_executions(raw["bestex"], rules))

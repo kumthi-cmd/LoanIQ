@@ -1,11 +1,18 @@
 # Roadmap
-Current step: Step 6d done (2026-11-28): per-loan servicing and guarantee fees, and
+Current step: Step 6e done (2026-11-28): the best execution engine (back end). Every
+slotted loan's options ({buy-up, buy-down coupon} x {TBA, each spec story}) are priced
+from today's price file at the Current month, AIP = TBA price + pay-up + excess x the
+buy-up multiple (or - shortfall x the buy-down multiple), highest AIP wins; GNMA II is
+priced at the buy-up coupon only (Ginnie Mae MBS Guide ch. 24). Routes: POST
+/api/bestex/run, GET /api/bestex/status, GET /api/loans/{loan_id}/bestex
+(docs/domain/best-execution.md; docs/decisions.md, 2026-11-28). Next: Step 6f, best
+execution on the Loan Tape, then 6g its Ask the Tape stage.
+Step 6d (2026-11-28): per-loan servicing and guarantee fees, and
 slotting's coupons from the net rate. Every loan on the tape carries `sfee_pct` and
 `gfee_pct` (UMBS GFEE by seller, illustrative; GNMA II from the Ginnie Mae MBS Guide),
 and slotting gives each loan a buy-up coupon (net rate rounded down) and a buy-down
 coupon (one step up), with the excess and shortfall in bps, in place of the single
-0.50 strip (docs/decisions.md, 2026-11-28). Next: Step 6e, the best execution engine
-(back end), then 6f best execution on the Loan Tape, then 6g its Ask the Tape stage.
+0.50 strip (docs/decisions.md, 2026-11-28).
 Step 6c (2026-11-28): the Price Grid screen at `/prices`. It shows
 the price file's product cards, TBA prices and drops, and spec pay-ups, built to the
 "6 · Price Grid" design. Step 6b (2026-11-27) added the SIFMA calendar and the rolling
@@ -31,7 +38,7 @@ content/build-facts.json), 1g the Loan Tape layout at 1440 px (the 1d follow-ups
 | 1 Loan tape, fast grid, About page | Done | 10-11 | 11 |
 | 4 Ask the Tape agent | Done: 4a engine, 4b screen, 4c answer columns, 4d Agent mark, 4e live eval | 5-7 | 10.5 (4a: 3, 4b: 4, 4c: 1, 4d: 1.5, 4e: 1) |
 | 5 Slotting rules engine on the Loan Tape | Done: 5a engine, 5b Loan Tape action, 5c agent stages | 3-4 | 8 (5a: 3, 5b: 1, 5c: 4) |
-| 6 Price file and best execution on the Loan Tape | In progress. Done: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen, 6d per-loan SFEE and GFEE, coupons from the net rate. Planned: 6e best execution engine (back end), 6f best execution on the Loan Tape, 6g best execution's Ask the Tape stage | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in; 6d: to fill in |
+| 6 Price file and best execution on the Loan Tape | In progress. Done: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen, 6d per-loan SFEE and GFEE, coupons from the net rate, 6e best execution engine (back end). Planned: 6f best execution on the Loan Tape, 6g best execution's Ask the Tape stage | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in; 6d: to fill in; 6e: to fill in |
 | 2 Tape upload and parser | Not started | 3-4 | |
 | 3 Explorer | Not started | 2-3 | |
 | 7 Blotter and position monitor | Not started | 6-8 | |
@@ -109,15 +116,24 @@ From Step 5c (Ask the Tape's stages, 2026-11-25):
 - Results live in memory: a restart forgets slotting and the agent's stages until the
   desk reruns it. A simple Postgres comes with the paid Render plan, before Step 7.
 
+From Step 6e (the best execution engine, 2026-11-28):
+- 6f: a Best Execution action on the Loan Tape (run dialog with the nine-step
+  commentary, a winner column, the loan's ranked options on hover, a stale notice),
+  built on the three routes and `content/screens/best-execution.md`.
+- 6g: best execution's Ask the Tape stage (left unbuilt in 6e).
+- The 50,000-loan timing test runs at about 3.1 to 3.7 s against a 5,000 ms budget;
+  watch it on CI. The next speed-up would be fewer Python objects per option.
+- The buy-down rule is per agency (`buy_down_allowed`), not per loan's servicing; fine
+  while every GNMA II loan is at the 19 bps minimum.
+
 From Step 6d (per-loan fees and the net-rate coupons, 2026-11-28):
 - The "5 · Product Slotting" design board still shows the board's loan LN78265415 at
   UMBS 2.5 / 3.0; under the net-rate rule it is 2.0 / 2.5 (net 2.275). Redraw the
   board's card, or pick a board loan that did not move.
-- Best Execution (6e) prices the buy-up coupon plus the excess and the buy-down coupon
-  less the shortfall; it needs a buy-up and buy-down multiple per bp (to source).
-- GNMA II uses the UMBS buy-up / buy-down rule (known simplification). A Ginnie-only
-  rule would keep the note rate 25-75 bps above the coupon and price excess as
-  excess servicing.
+- Done (6e): Best Execution prices the buy-up coupon plus the excess and the buy-down
+  coupon less the shortfall, at illustrative multiples (no recorded source).
+- Done (6e): GNMA II is priced at the buy-up coupon only (Ginnie Mae MBS Guide ch. 24,
+  25-75 bps window); slotting still gives it both coupons.
 - A local `data/loan_tape.parquet` from before 6d stops the app ("the tape has no
   ['gfee_pct', 'sfee_pct'] column"). Regenerate it with
   `.venv\Scripts\python.exe -m app.loan_tape_gen` from backend\ (CI and the Docker

@@ -21,8 +21,8 @@ TBA.
 
 A loan can fit several stories but goes into one pool, so pay-ups never stack. Best
 Execution (next) prices each slot and picks the highest all-in price. Every rule and fee is
-illustrative. One known simplification: GNMA II uses the same buy-up and buy-down rule as
-UMBS, though Ginnie Mae has no guarantee-fee buy-up or buy-down.
+illustrative. GNMA II loans get both coupons here, as UMBS loans do, but Ginnie Mae allows
+no buy-down, so Best Execution prices them at the buy-up coupon only.
 
 ## Technical
 Product Slotting is an action on the Loan Tape, not a screen of its own. The sidebar
