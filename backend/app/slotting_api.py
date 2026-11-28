@@ -12,7 +12,7 @@ BUSINESS: a visitor clicks Product Slotting and watches the run: 13 steps, each 
 TECH:
   - Server-Sent Events, the same way POST /api/ask streams (app/agent/api.py): a
     route with response_class=EventSourceResponse that `yield`s ServerSentEvent
-    objects. Event types: step (13 of them on the default config), done, error.
+    objects. Event types: step (14 of them on the default config), done, error.
   - One run at a time: a threading.Lock. The dependency run_check refuses a run
     with HTTP 409 before streaming starts when one is going. The lock itself is
     taken inside the stream, and released in a finally, so a stream that never
@@ -55,10 +55,11 @@ class SlottingTotals(BaseModel):
 
     BUSINESS: slotted + not_slotted = loans. by_agency: UMBS and GNMA II loans;
       by_reason: not-slotted loans by the first check they failed (no_agency,
-      product, status); stories: slotted loans per story family (a loan can count in
+      product, status, fee: no servicing or guarantee fee, Step 6d); stories: slotted loans per story family (a loan can count in
       several); tiers: per LLB tier, loans whose lowest fitting tier it is;
       multi_story: loans with more than one story; generic_tba: slotted loans with
-      none. coupons: the down and up coupon range, percent, as text ("1.5").
+      none. coupons: the down (buy-up) and up (buy-down) coupon range, percent,
+      as text ("1.5").
     """
     loans: int
     slotted: int

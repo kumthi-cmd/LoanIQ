@@ -1,0 +1,530 @@
+[
+  {
+    "model": "claude-haiku-5-5",
+    "questions": 30,
+    "passed": 30,
+    "accuracy_pct": 100.0,
+    "fallbacks": 0,
+    "tokens": {
+      "input_tokens": 26852,
+      "output_tokens": 6684,
+      "cache_read_tokens": 124024,
+      "cache_write_tokens": 2316
+    },
+    "cost_usd": "0.007555",
+    "cost_per_question_usd": "0.000252",
+    "avg_ms": 3430,
+    "results": [
+      {
+        "id": "loan_count",
+        "passed": true,
+        "expected": 2000,
+        "answer": "The tape has 2,000 loans with total current UPB of $638.3M. Of those, 152 are delinquent (dq_status not Current).",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 449,
+          "output_tokens": 76,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000117",
+        "fallback_reason": null,
+        "elapsed_ms": 7672
+      },
+      {
+        "id": "total_upb",
+        "passed": true,
+        "expected": "638337753.05",
+        "answer": "The total current UPB of the tape is $638.3M across all 2,000 loans. That figure comes from the headline summary, which covers the full tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 455,
+          "output_tokens": 77,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000118",
+        "fallback_reason": null,
+        "elapsed_ms": 2172
+      },
+      {
+        "id": "wac",
+        "passed": true,
+        "expected": 5.311222579319525,
+        "answer": "The tape's WAC is 5.311%, weighted by current UPB across all 2,000 loans ($638.3M of current UPB).",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 451,
+          "output_tokens": 74,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000116",
+        "fallback_reason": null,
+        "elapsed_ms": 2594
+      },
+      {
+        "id": "wa_fico",
+        "passed": true,
+        "expected": 740.3549453735698,
+        "answer": "The UPB-weighted average FICO is 740.35 across all 2,000 loans on the tape, which carry $638.3M of current UPB.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 506,
+          "output_tokens": 124,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000147",
+        "fallback_reason": null,
+        "elapsed_ms": 2062
+      },
+      {
+        "id": "ltv_over_125",
+        "passed": true,
+        "expected": 20,
+        "answer": "There are 20 loans with an LTV over 125%, carrying $3.5M of current UPB across the tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 355,
+          "output_tokens": 163,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000151",
+        "fallback_reason": null,
+        "elapsed_ms": 2047
+      },
+      {
+        "id": "new_york_count",
+        "passed": true,
+        "expected": 101,
+        "answer": "There are 101 New York loans on the tape.",
+        "provider": "anthropic",
+        "rounds": 4,
+        "usage": {
+          "input_tokens": 2726,
+          "output_tokens": 257,
+          "cache_read_tokens": 6868,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000470",
+        "fallback_reason": null,
+        "elapsed_ms": 5047
+      },
+      {
+        "id": "new_york_upb",
+        "passed": true,
+        "expected": "29119678.28",
+        "answer": "The 101 New York loans carry a total current UPB of $29.1M.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 364,
+          "output_tokens": 154,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000148",
+        "fallback_reason": null,
+        "elapsed_ms": 2719
+      },
+      {
+        "id": "puerto_rico_wac",
+        "passed": true,
+        "expected": 4.682708149385008,
+        "answer": "The WAC of the Puerto Rico loans is 4.683%, weighted by current UPB. That covers the 27 Puerto Rico loans, with total current UPB of $8.7M.",
+        "provider": "anthropic",
+        "rounds": 4,
+        "usage": {
+          "input_tokens": 3400,
+          "output_tokens": 615,
+          "cache_read_tokens": 6868,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000716",
+        "fallback_reason": null,
+        "elapsed_ms": 7390
+      },
+      {
+        "id": "seriously_delinquent_count",
+        "passed": true,
+        "expected": 66,
+        "answer": "There are 66 seriously delinquent loans on the tape, with $14.7M of current UPB (90+ days, foreclosure, REO or bankruptcy).",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 429,
+          "output_tokens": 206,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000180",
+        "fallback_reason": null,
+        "elapsed_ms": 2078
+      },
+      {
+        "id": "seriously_delinquent_upb",
+        "passed": true,
+        "expected": "14660124.52",
+        "answer": "Seriously delinquent loans carry $14.7M of current UPB across 66 loans. That covers loans in 90+ days, foreclosure, REO or bankruptcy status.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 390,
+          "output_tokens": 214,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000180",
+        "fallback_reason": null,
+        "elapsed_ms": 2813
+      },
+      {
+        "id": "fha_count",
+        "passed": true,
+        "expected": 303,
+        "answer": "There are 303 FHA loans on the tape, carrying $59.2M in current UPB. That is about 15% of the 2,000 loans in the tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 541,
+          "output_tokens": 166,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000171",
+        "fallback_reason": null,
+        "elapsed_ms": 2406
+      },
+      {
+        "id": "jumbo_upb",
+        "passed": true,
+        "expected": "158334579.21",
+        "answer": "The 143 Jumbo loans have a total current UPB of $158.3M.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 376,
+          "output_tokens": 163,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000153",
+        "fallback_reason": null,
+        "elapsed_ms": 2500
+      },
+      {
+        "id": "largest_loan",
+        "passed": true,
+        "expected": "LN16675948",
+        "answer": "The loan with the largest current UPB is LN16675948, with $2.6M outstanding ($2,619,987.02). That is the single largest balance on the tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 349,
+          "output_tokens": 169,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000154",
+        "fallback_reason": null,
+        "elapsed_ms": 2438
+      },
+      {
+        "id": "top_seller_by_upb",
+        "passed": true,
+        "expected": "Tidewren Lending",
+        "answer": "Tidewren Lending has the most current UPB on the tape, at $113.3M across 325 loans. Ninebark Home Finance is close behind at $113.0M, so the gap between the top two is only about $0.4M.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 491,
+          "output_tokens": 217,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000192",
+        "fallback_reason": null,
+        "elapsed_ms": 2328
+      },
+      {
+        "id": "investor_count",
+        "passed": true,
+        "expected": 201,
+        "answer": "There are 201 investor-property loans on the tape, out of 2,000 total (1,733 primary residence and 66 second home).",
+        "provider": "anthropic",
+        "rounds": 3,
+        "usage": {
+          "input_tokens": 2315,
+          "output_tokens": 230,
+          "cache_read_tokens": 5151,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000398",
+        "fallback_reason": null,
+        "elapsed_ms": 5062
+      },
+      {
+        "id": "low_fico_count",
+        "passed": true,
+        "expected": 545,
+        "answer": "There are 545 loans with a FICO below 700, carrying $132.8M of current UPB. That covers the loans on the tape with a FICO score under 700.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 356,
+          "output_tokens": 177,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000158",
+        "fallback_reason": null,
+        "elapsed_ms": 2047
+      },
+      {
+        "id": "modified_count",
+        "passed": true,
+        "expected": 55,
+        "answer": "55 of the 2,000 loans on the tape are modified, which is 2.75% of loans. Those 55 loans carry $15.8M of current UPB, or 2.482% of the tape's UPB.",
+        "provider": "anthropic",
+        "rounds": 3,
+        "usage": {
+          "input_tokens": 2420,
+          "output_tokens": 404,
+          "cache_read_tokens": 5151,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000496",
+        "fallback_reason": null,
+        "elapsed_ms": 8766
+      },
+      {
+        "id": "arm_count",
+        "passed": true,
+        "expected": 126,
+        "answer": "There are 126 ARMs on the tape, with $67.9M of current UPB. That is 58 7/6 ARMs, 45 5/6 ARMs and 23 10/6 ARMs.",
+        "provider": "anthropic",
+        "rounds": 4,
+        "usage": {
+          "input_tokens": 4012,
+          "output_tokens": 499,
+          "cache_read_tokens": 6868,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000719",
+        "fallback_reason": null,
+        "elapsed_ms": 5093
+      },
+      {
+        "id": "wa_dti",
+        "passed": true,
+        "expected": 36.46232719677937,
+        "answer": "The UPB-weighted average DTI is 36.462% across all 2,000 loans on the tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 377,
+          "output_tokens": 180,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000162",
+        "fallback_reason": null,
+        "elapsed_ms": 1907
+      },
+      {
+        "id": "originated_2024",
+        "passed": true,
+        "expected": 182,
+        "answer": "A total of 182 loans were originated in 2024, with $68.4M of current UPB. Those 182 loans are the ones with an origination date from January 1 to December 31, 2024.",
+        "provider": "anthropic",
+        "rounds": 3,
+        "usage": {
+          "input_tokens": 2355,
+          "output_tokens": 287,
+          "cache_read_tokens": 5151,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000431",
+        "fallback_reason": null,
+        "elapsed_ms": 3922
+      },
+      {
+        "id": "top_state_by_count",
+        "passed": true,
+        "expected": "CA",
+        "answer": "California has the most loans on the tape, with 217 loans. Texas is second with 176 loans, followed by Florida with 157.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 361,
+          "output_tokens": 167,
+          "cache_read_tokens": 3434,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000154",
+        "fallback_reason": null,
+        "elapsed_ms": 3015
+      },
+      {
+        "id": "slots_before_run",
+        "passed": true,
+        "expected": "Product Slotting",
+        "answer": "Product Slotting has not run on this tape yet, so no loans are slotted into an agency pool. The desk can run Product Slotting from the Loan Tape.",
+        "provider": "anthropic",
+        "rounds": 1,
+        "usage": {
+          "input_tokens": 90,
+          "output_tokens": 182,
+          "cache_read_tokens": 1717,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000117",
+        "fallback_reason": null,
+        "elapsed_ms": 1594
+      },
+      {
+        "id": "slotted_count",
+        "passed": true,
+        "expected": 1467,
+        "answer": "1,467 of the 2,000 loans on the tape are slotted into an agency pool (deliverable). The other 533 are not deliverable because of their product or status, as recorded in not_slotted_reason.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 375,
+          "output_tokens": 208,
+          "cache_read_tokens": 2316,
+          "cache_write_tokens": 2316
+        },
+        "cost_usd": "0.000454",
+        "fallback_reason": null,
+        "elapsed_ms": 7234
+      },
+      {
+        "id": "umbs_upb",
+        "passed": true,
+        "expected": "251373136.54",
+        "answer": "The 1,012 loans slotted into UMBS carry a total current UPB of $251.4M.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 395,
+          "output_tokens": 182,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000177",
+        "fallback_reason": null,
+        "elapsed_ms": 3063
+      },
+      {
+        "id": "llb_85k",
+        "passed": true,
+        "expected": 55,
+        "answer": "There are 55 loans in the LLB 85K tier, with total current UPB of $3.3M. All 55 carry the LLB spec story.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 512,
+          "output_tokens": 313,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000254",
+        "fallback_reason": null,
+        "elapsed_ms": 2578
+      },
+      {
+        "id": "ny_story",
+        "passed": true,
+        "expected": 72,
+        "answer": "There are 72 slotted loans carrying the New York spec story. These are loans that are deliverable into an agency pool and have story_ny set to TRUE.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 348,
+          "output_tokens": 178,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000170",
+        "fallback_reason": null,
+        "elapsed_ms": 2562
+      },
+      {
+        "id": "not_slotted_delinquent",
+        "passed": true,
+        "expected": 136,
+        "answer": "136 loans are not slotted because they are delinquent (not_slotted_reason = 'Delinquent'). Those loans are excluded from agency pool delivery, so they are not deliverable on this tape.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 376,
+          "output_tokens": 210,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000189",
+        "fallback_reason": null,
+        "elapsed_ms": 2297
+      },
+      {
+        "id": "umbs_wa_net_rate",
+        "passed": true,
+        "expected": 4.270380330652137,
+        "answer": "The UPB-weighted average net rate is 4.270% across the 1,012 loans slotted into UMBS.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 451,
+          "output_tokens": 227,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000205",
+        "fallback_reason": null,
+        "elapsed_ms": 2172
+      },
+      {
+        "id": "zero_excess_count",
+        "passed": true,
+        "expected": 149,
+        "answer": "149 slotted loans have a net rate exactly on a pool coupon, with zero excess above the buy-up coupon. Together they carry $32.7M of current UPB.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 521,
+          "output_tokens": 437,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000317",
+        "fallback_reason": null,
+        "elapsed_ms": 3344
+      },
+      {
+        "id": "why_not_slotted",
+        "passed": true,
+        "expected": "7/6 ARM",
+        "answer": "Loan LN79962194 is not slotted because it is a 7/6 ARM, and ARMs have no fixed-rate TBA coupon, so no agency pool can take it. ARM pools are out of scope for now.",
+        "provider": "anthropic",
+        "rounds": 2,
+        "usage": {
+          "input_tokens": 306,
+          "output_tokens": 128,
+          "cache_read_tokens": 4632,
+          "cache_write_tokens": 0
+        },
+        "cost_usd": "0.000141",
+        "fallback_reason": null,
+        "elapsed_ms": 1984
+      }
+    ]
+  }
+]

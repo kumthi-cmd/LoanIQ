@@ -6,7 +6,9 @@
  *   "NaN" or "null" ever on screen.
  */
 import { describe, expect, it } from "vitest";
-import { formatBoolean, formatDate, formatMillions, formatNumber, formatShare, numberFormatFor } from "./columnFormats";
+import {
+  bpsToPercent, formatBoolean, formatDate, formatMillions, formatNumber, formatShare, numberFormatFor, percentToBpsText,
+} from "./columnFormats";
 
 describe("formatNumber", () => {
   it("shows money with commas and no cents", () => {
@@ -61,6 +63,41 @@ describe("formatBoolean", () => {
     expect(formatBoolean(true)).toBe("Yes");
     expect(formatBoolean(false)).toBe("No");
     expect(formatBoolean(null)).toBe("");
+  });
+});
+
+describe("fees in basis points (Step 6d)", () => {
+  // BUSINESS: a desk quotes servicing and guarantee fees in bps; the tape stores percent.
+  it("shows a percent fee in bps, without padding", () => {
+    expect(formatNumber(0.25, "feeBps")).toBe("25");
+    expect(formatNumber(0.19, "feeBps")).toBe("19"); // TECH: 19.000000000000004 in floating point
+    expect(formatNumber(0.06, "feeBps")).toBe("6");
+    expect(formatNumber(0.425, "feeBps")).toBe("42.5");
+    expect(formatNumber(null, "feeBps")).toBe(""); // BUSINESS: Jumbo and Non-QM have no GFEE
+  });
+
+  it("shows a value already in bps as it is", () => {
+    expect(formatNumber(12.5, "bps")).toBe("12.5");
+    expect(formatNumber(0, "bps")).toBe("0");
+  });
+
+  it("reads a typed bps filter value back as percent, and shows it again in bps", () => {
+    // BUSINESS: typing 50 in the GFEE filter finds the 0.50 loans on the tape.
+    expect(bpsToPercent("50")).toBe(0.5);
+    expect(bpsToPercent("42.5")).toBe(0.425);
+    expect(bpsToPercent("")).toBeNull();
+    expect(bpsToPercent("abc")).toBeNull();
+    expect(bpsToPercent(null)).toBeNull();
+    expect(percentToBpsText(0.5)).toBe("50");
+    expect(percentToBpsText(null)).toBeNull();
+  });
+
+  it("maps the fee and net-rate columns to their formats", () => {
+    expect(numberFormatFor("sfee_pct")).toBe("feeBps");
+    expect(numberFormatFor("gfee_pct")).toBe("feeBps");
+    expect(numberFormatFor("net_rate")).toBe("rate");
+    expect(numberFormatFor("excess_bps")).toBe("bps");
+    expect(numberFormatFor("shortfall_bps")).toBe("bps");
   });
 });
 

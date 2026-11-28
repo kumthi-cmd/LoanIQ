@@ -214,7 +214,7 @@
         "type": "object"
       },
       "LoanSlots": {
-        "description": "GET /api/loans/{loan_id}/slots: the hover card.\n\nBUSINESS: the loan's own facts, its pool and coupons (percent, as text, e.g.\n  \"2.5\"), every story it fits with the rule and the reason, and the generic TBA\n  slot that is always open; or, if it is not slotted, why.",
+        "description": "GET /api/loans/{loan_id}/slots: the hover card.\n\nBUSINESS: the loan's own facts, its pool and coupons (percent, as text, e.g.\n  \"2.5\"), every story it fits with the rule and the reason, and the generic TBA\n  slot that is always open; or, if it is not slotted, why.\n  Step 6d: down_coupon is the buy-up coupon and up_coupon the buy-down coupon,\n  both from net_rate (note rate - SFEE - GFEE, percent, e.g. \"5.625\");\n  excess_bps and shortfall_bps are the gaps to them in bps (\"12.5\", \"37.5\");\n  net_line is the one-line sum the hover card shows.",
         "properties": {
           "agency": {
             "anyOf": [
@@ -237,6 +237,17 @@
               }
             ],
             "title": "Down Coupon"
+          },
+          "excess_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excess Bps"
           },
           "generic_note": {
             "anyOf": [
@@ -269,6 +280,28 @@
             "title": "Loan Id",
             "type": "string"
           },
+          "net_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Line"
+          },
+          "net_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Rate"
+          },
           "not_slotted": {
             "anyOf": [
               {
@@ -283,6 +316,17 @@
             "format": "date-time",
             "title": "Run At",
             "type": "string"
+          },
+          "shortfall_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall Bps"
           },
           "slot": {
             "title": "Slot",
@@ -947,7 +991,7 @@
         "type": "object"
       },
       "SlottingTotals": {
-        "description": "The counts a finished run reports.\n\nBUSINESS: slotted + not_slotted = loans. by_agency: UMBS and GNMA II loans;\n  by_reason: not-slotted loans by the first check they failed (no_agency,\n  product, status); stories: slotted loans per story family (a loan can count in\n  several); tiers: per LLB tier, loans whose lowest fitting tier it is;\n  multi_story: loans with more than one story; generic_tba: slotted loans with\n  none. coupons: the down and up coupon range, percent, as text (\"1.5\").",
+        "description": "The counts a finished run reports.\n\nBUSINESS: slotted + not_slotted = loans. by_agency: UMBS and GNMA II loans;\n  by_reason: not-slotted loans by the first check they failed (no_agency,\n  product, status, fee: no servicing or guarantee fee, Step 6d); stories: slotted loans per story family (a loan can count in\n  several); tiers: per LLB tier, loans whose lowest fitting tier it is;\n  multi_story: loans with more than one story; generic_tba: slotted loans with\n  none. coupons: the down (buy-up) and up (buy-down) coupon range, percent,\n  as text (\"1.5\").",
         "properties": {
           "by_agency": {
             "additionalProperties": {

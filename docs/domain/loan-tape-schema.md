@@ -15,7 +15,7 @@ flowchart TD
     A["1. Load config<br/>loan_tape_gen.toml + seeded random generator"] --> B
     B["2. Sample drivers<br/>program, vintage, product, FICO, DTI, LTV,<br/>balance, occupancy, purpose, collateral, parties"] --> C
     C["3. Force coverage<br/>LTV over 125, spec stories from spec_stories.toml<br/>(LLB tiers, NY, PR), ARM resets"] --> D
-    D["4. Derive<br/>dates and terms, note rate, values,<br/>LTV and CLTV and HCLTV, ARM fields"] --> E
+    D["4. Derive<br/>dates and terms, note rate, servicing and guarantee fees,<br/>values, LTV and CLTV and HCLTV, ARM fields"] --> E
     E["5. Delinquency<br/>logistic score, MBA status, pay history,<br/>flags, current UPB, MTM LTV"] --> F
     F["6. Write<br/>data/loan_tape.parquet + data/loan_tape.csv"]
 ```
@@ -31,7 +31,9 @@ Run it from `backend/`:
 .venv\Scripts\python.exe -m app.loan_tape_gen --n 5000 --seed 7 --as-of 2026-11-01
 ```
 
-The same seed, as-of date and config always give the same tape. The as-of date must
+The same seed, as-of date and config always give the same tape. The fees make no
+random draw (they follow from the program and the seller), so adding them in Step 6d
+left every other column unchanged. The as-of date must
 be the 1st of a month.
 
 ## Types and units
@@ -79,6 +81,8 @@ be the 1st of a month.
 | Field | Type | Unit | Business meaning |
 | --- | --- | --- | --- |
 | `note_rate` | float | percent | Interest rate on the note: the base 30-year rate for the origination month (`base_rate_30y_by_month` in config; sources in `docs/public-sources.md`), plus product, program and credit add-ons and a little noise, rounded to 1/8. Loans closed in the same month still differ by credit. For ARMs, the start rate |
+| `sfee_pct` | float | percent a year | Servicing fee: the part of the note rate the servicer keeps for collecting payments. By agency: UMBS 0.25, GNMA II 0.19, no agency (Jumbo, Non-QM) 0.25. Values and sources: `[fees]` in `loan_tape_gen.toml`. The Loan Tape shows it in bps. Step 6d |
+| `gfee_pct` | float | percent a year | Guarantee fee: the part of the note rate the agency keeps for guaranteeing investors. UMBS: by seller (illustrative); GNMA II: 0.06; empty (null) for Jumbo and Non-QM, which have no agency. Slotting uses net rate = `note_rate` - `sfee_pct` - `gfee_pct` (`docs/domain/slotting-rules.md`). Step 6d |
 | `orig_upb` | decimal(14,2) | dollars | Original loan amount |
 | `current_upb` | decimal(14,2) | dollars | Unpaid principal balance today: the scheduled balance after the payments actually made (loan_age minus missed payments). A delinquent loan shows its balance as of the last paid installment |
 | `pi_payment` | decimal(14,2) | dollars per month | Scheduled principal and interest payment, P = L x r / (1 - (1 + r)^-n) with r = note_rate / 1200. Interest-only loans pay L x r during the IO period |

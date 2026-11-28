@@ -5,7 +5,9 @@
  * -> [SlotCard] -> GET /api/loans/{loan_id}/slots.
  *
  * BUSINESS: the board's card. For a slotted loan: its pool and coupons ("UMBS 30Y",
- *   down 2.5, up 3.0), every spec story it fits with the rule and why, the generic TBA
+ *   buy-up 2.0, buy-down 2.5), the net-rate line that shows where they come from
+ *   (Step 6d: "Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 -> ..."), every spec
+ *   story it fits with the rule and why, the generic TBA
  *   slot that is always open, and a reminder that a loan goes into one pool, so
  *   pay-ups don't stack. For a loan that is not slotted: the reason, in plain English.
  *   The loan's note rate, original balance, FICO and DQ status head the card.
@@ -134,7 +136,13 @@ function CardBody({ card }: { card: LoanSlots }) {
   );
 }
 
-/** BUSINESS: the coupons, each story with its rule and why, and generic TBA. */
+/**
+ * BUSINESS: the coupons and the net-rate sum behind them, each story with its rule
+ *   and why, and generic TBA.
+ * TECH: the net line is built by the server (backend/app/slot_card.py) from
+ *   content/slotting.json, so the hover and Ask the Tape's explain_slot say it the
+ *   same way; the card only shows it.
+ */
 function SlottedPart({ card }: { card: LoanSlots }) {
   return (
     <>
@@ -145,6 +153,7 @@ function SlottedPart({ card }: { card: LoanSlots }) {
           {words.down} <strong>{card.down_coupon}</strong> · {words.up} <strong>{card.up_coupon}</strong>
         </span>
       </div>
+      {card.net_line && <span className="slot-net-line small">{card.net_line}</span>}
       <span className="eyebrow">{fillCaption(words.whereItCanGo, { fits: fitsLabel(card.stories.length) })}</span>
       <ul className="slot-stories">
         {card.stories.map((s) => (
