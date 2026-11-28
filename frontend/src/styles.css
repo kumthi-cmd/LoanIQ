@@ -633,6 +633,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .slot-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .slot-coupons { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); }
 .slot-coupons-values { margin-left: auto; }
+/* BUSINESS: the Step 6d net-rate sum under the coupons; tabular numerals so the
+   numbers read like the grid's. */
+.slot-net-line { font-variant-numeric: tabular-nums; color: var(--muted); }
 .slot-stories { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .slot-story {
   display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 10px; border-radius: 6px;

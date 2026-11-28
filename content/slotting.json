@@ -1,5 +1,5 @@
 {
-  "_about": "Visitor-facing words for product slotting (Step 5a). The server fills every {placeholder} with real counts from the run; no number is written here. labels: grid headers for the two columns slotting adds. slot: the Slot column's text. steps: the running commentary, one entry per step kind, in run order ('name' while the step runs, 'line' once it is done); spec-story steps repeat once per story family in spec_stories.toml. stories: each family's display label, optional step words, and the hover card's reason it fits. reasons: why a loan is not slotted (short for the grid, text for the hover card). card: the hover card's generic TBA line. Rules and their numbers live in backend/app/config/slotting.toml and spec_stories.toml; terms are defined in content/glossary.json. Everything is illustrative.",
+  "_about": "Visitor-facing words for product slotting (Step 5a). The server fills every {placeholder} with real counts from the run; no number is written here. labels: grid headers for the two columns slotting adds. slot: the Slot column's text. steps: the running commentary, one entry per step kind, in run order ('name' while the step runs, 'line' once it is done); spec-story steps repeat once per story family in spec_stories.toml. stories: each family's display label, optional step words, and the hover card's reason it fits. reasons: why a loan is not slotted (short for the grid, text for the hover card). card: the hover card's net-rate line (Step 6d: note rate, SFEE and GFEE in bps, net rate, buy-up and buy-down coupons) and generic TBA line. Rules and their numbers live in backend/app/config/slotting.toml and spec_stories.toml; terms are defined in content/glossary.json. Everything is illustrative.",
   "labels": {
     "slot": "Slot",
     "spec_stories": "Spec Stories"
@@ -16,8 +16,9 @@
     "agency": {"name": "Checking agency eligibility", "line": "{count} {programs} loans have no agency pool: not slotted"},
     "product": {"name": "Checking products", "line": "{count} loans have no fixed-rate TBA coupon ({products}): not slotted"},
     "status": {"name": "Checking delinquency", "line": "{count} delinquent loans: agency pools take current loans only"},
+    "fee": {"name": "Checking servicing and guarantee fees", "line": "{count} loans have no servicing or guarantee fee on the tape: not slotted"},
     "eligible": {"name": "Counting eligible loans", "line": "{count} loans to slot: {by_agency}", "by_agency_item": "{count} into {agency}"},
-    "coupons": {"name": "Setting pool coupons", "line": "Down and up coupons set from each note rate: down {down_min} to {down_max}, up {up_min} to {up_max}"},
+    "coupons": {"name": "Setting pool coupons", "line": "Buy-up and buy-down coupons set from each net rate (note rate - SFEE - GFEE): buy-up {down_min} to {down_max}, buy-down {up_min} to {up_max}"},
     "story": {"name": "Matching {label}: {rule}", "line": "{label}: {count} loans ({rule})"},
     "story_tiered": {"name": "Matching {label} tiers", "line": "{label}: {count} loans fit a {label} tier, {lowest_count} of them the ${lowest_cap} tier"},
     "overlaps": {"name": "Checking overlaps", "line": "{count} loans fit more than one story; the hover lists them all"},
@@ -50,16 +51,23 @@
     "status": {
       "short": "Delinquent",
       "text": "MBA status {dq_status}. Agency pools take current loans only."
+    },
+    "fee": {
+      "short": "No servicing or guarantee fee",
+      "text": "The tape has no servicing fee or no guarantee fee for this loan, so it has no net rate to set a pool coupon from."
     }
   },
   "agent_columns": {
     "_about": "Labels for the flat slot columns Ask the Tape sees once Product Slotting has run (Step 5c), shown by its list_columns tool. tier and story are templates per story family from spec_stories.toml.",
     "slot": "Slot: agency, term, down / up coupon",
     "deliverable": "Deliverable to an agency pool (TRUE/FALSE)",
-    "not_slotted_reason": "Why not slotted: No agency pool, No TBA product, Delinquent",
+    "not_slotted_reason": "Why not slotted: No agency pool, No TBA product, Delinquent, No servicing or guarantee fee",
     "agency": "Agency pool: UMBS or GNMA II",
-    "down_coupon": "Down coupon (%)",
-    "up_coupon": "Up coupon (%)",
+    "down_coupon": "Buy-up (down) coupon (%)",
+    "up_coupon": "Buy-down (up) coupon (%)",
+    "net_rate": "Net rate: note rate - SFEE - GFEE (%)",
+    "excess_bps": "Excess over the buy-up coupon (bps)",
+    "shortfall_bps": "Shortfall under the buy-down coupon (bps)",
     "spec_stories": "Spec stories, or Generic TBA",
     "tier": "Lowest {label} tier cap ($)",
     "story": "Carries the {label} spec story (TRUE/FALSE)"
@@ -69,6 +77,7 @@
     "failed": "Product Slotting stopped before it finished. The Loan Tape still shows the last finished run."
   },
   "card": {
+    "net_rate": "Note {note} - SFEE {sfee} - GFEE {gfee} = net {net} -> buy-up {down} (+{excess} bps), buy-down {up} (-{shortfall} bps)",
     "generic_tba": "Generic TBA · {agency} {term} {down}",
     "generic_note": "always open"
   },
@@ -88,7 +97,7 @@
       "rulesValue": "{rules} rules in {stories} spec stories: {list}",
       "rulesFile": "spec_stories.toml",
       "tierRange": "{label} tiers ${first} to ${last}",
-      "couponsValue": "A down and an up coupon from each note rate",
+      "couponsValue": "A buy-up and a buy-down coupon from each net rate (note rate - SFEE - GFEE)",
       "pricesValue": "None yet: Best Execution prices the slots",
       "takesValue": "A few seconds",
       "replaces": "This replaces the slotting from {time}.",
@@ -130,8 +139,8 @@
       "fico": "FICO",
       "dq": "DQ",
       "coupons": "Coupons",
-      "down": "Down",
-      "up": "Up",
+      "down": "Buy-up",
+      "up": "Buy-down",
       "whereItCanGo": "Where it can go · {fits}",
       "noStory": "no spec story",
       "oneStory": "1 spec story",

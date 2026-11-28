@@ -248,6 +248,28 @@ truth_sql = "SELECT COUNT(*) FROM loans WHERE not_slotted_reason = 'Delinquent'"
 sql = "SELECT COUNT(*) AS delinquent FROM loans WHERE NOT deliverable AND not_slotted_reason LIKE 'Delinq%'"
 answer = "{value} loans are not slotted because they are delinquent."
 
+# Step 6d: each loan's servicing and guarantee fees, and the net rate the coupons
+# come from. The answers move with the per-seller GFEEs in loan_tape_gen.toml.
+[[question]]
+id = "umbs_wa_net_rate"
+stage = "slotting"
+question = "What is the UPB-weighted average net rate of the loans slotted into UMBS?"
+check = "pct"
+# BUSINESS: net rate = note rate - SFEE - GFEE, weighted by current UPB like a WAC.
+truth_sql = "SELECT SUM(net_rate * current_upb) / SUM(current_upb) FROM loans WHERE agency = 'UMBS'"
+sql = "SELECT ROUND(SUM(net_rate * current_upb) / NULLIF(SUM(current_upb), 0), 3) AS wa_net FROM loans WHERE deliverable AND agency IN ('UMBS')"
+answer = "The UMBS slots' UPB-weighted net rate is {value}."
+
+[[question]]
+id = "zero_excess_count"
+stage = "slotting"
+question = "How many slotted loans have a net rate exactly on a pool coupon, with no excess?"
+check = "count"
+# BUSINESS: a net rate exactly on a coupon is the buy-up coupon with 0 bps excess.
+truth_sql = "SELECT COUNT(*) FROM loans WHERE deliverable AND excess_bps = 0"
+sql = "SELECT COUNT(*) FILTER (WHERE deliverable AND excess_bps = 0) AS on_coupon FROM loans"
+answer = "{value} slotted loans have a net rate exactly on a coupon, with no excess."
+
 [[question]]
 id = "why_not_slotted"
 stage = "slotting"

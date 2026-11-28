@@ -22,13 +22,16 @@ TECH:
                           spec-story rules (LLB tiers, NY, PR) from spec_stories.toml
       2. sample drivers   the loan's "inputs": program, dates, credit, balance, collateral
       3. force coverage   edit drivers of a few loans so every minimum is met
-      4. derive           rate, dates, payment, LTV family, ARM fields from the drivers
+      4. derive           rate, servicing and guarantee fees, dates, payment, LTV
+                          family, ARM fields from the drivers
       5. delinquency      logistic score -> status -> pay history -> current balance
       6. write            Parquet (exact Decimal money) and CSV into data/
     Coverage is forced BEFORE deriving, so derived fields are computed once from the
     final drivers and can never go stale.
     Repeatability: one numpy Generator, seeded once, makes every random draw in a
     fixed order. Same seed + same as-of date + same config = identical tape.
+    The fees (Step 6d) make no draw at all: they follow from the program and the
+    seller, so adding them left every other column unchanged at seed 42.
     Columns are numpy arrays in a dict while building (fast, predictable types) and
     become a pandas DataFrame only at the end.
     Money is computed in float64, rounded to cents, and written as Decimal(14,2);
@@ -61,6 +64,9 @@ from app.spec_stories import Story, equality_target, family, load_spec_stories, 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
 CONFIG_PATH = BACKEND_DIR / "app" / "config" / "loan_tape_gen.toml"
+# TECH: the program -> agency map lives in slotting.toml [agencies] only; the
+#   generator reads it from there to pick each loan's fees (derive_fees).
+SLOTTING_PATH = BACKEND_DIR / "app" / "config" / "slotting.toml"
 DEFAULT_OUT_DIR = REPO_ROOT / "data"
 
 # TECH: the published tape schema, in output order, with its Arrow (Parquet) type.
@@ -76,7 +82,11 @@ SCHEMA: dict[str, pa.DataType] = {
     "orig_date": pa.date32(), "first_pay_date": pa.date32(), "maturity_date": pa.date32(),
     "orig_term": pa.int32(), "loan_age": pa.int32(), "remaining_term": pa.int32(),
     # Rate and balance
-    "note_rate": pa.float64(), "orig_upb": MONEY, "current_upb": MONEY, "pi_payment": MONEY,
+    "note_rate": pa.float64(),
+    # BUSINESS: servicing and guarantee fees, percent a year (Step 6d); GFEE null
+    #   where the loan has no agency.
+    "sfee_pct": pa.float64(), "gfee_pct": pa.float64(),
+    "orig_upb": MONEY, "current_upb": MONEY, "pi_payment": MONEY,
     # Borrower
     "fico": pa.int32(), "dti": pa.float64(), "first_time_buyer": pa.bool_(),
     # Collateral
@@ -110,8 +120,8 @@ class RunContext:
     """Everything one generation run shares.
 
     BUSINESS: the things that make a tape reproducible: the rulebook (config),
-      the spec stories it must cover, the dice (seeded random generator) and the
-      cut-off date.
+      the spec stories it must cover, the dice (seeded random generator), the
+      cut-off date, and which agency each program goes to (for its fees).
     TECH: frozen dataclass so no step can swap the config or generator mid-run.
       as_of is a numpy datetime64 at day precision and must be the 1st of a month.
       stories are already validated by app.spec_stories.
@@ -121,6 +131,7 @@ class RunContext:
     rng: np.random.Generator
     as_of: np.datetime64
     stories: tuple[Story, ...]
+    agency_of: dict[str, str]
 
 
 # =============================================================================
@@ -716,6 +727,77 @@ def derive_note_rate(ctx: RunContext, t: Tape) -> None:
     t["note_rate"] = np.round(np.maximum(round_to(rate, r["increment"]), r["min_rate"]), 3)
 
 
+def load_agency_map(path: Path = SLOTTING_PATH) -> dict[str, str]:
+    """Program -> agency, read from slotting.toml [agencies].
+
+    BUSINESS: which agency each program's loans go to ("FHA" -> "GNMA II"); the
+      programs with no agency pool map to "none". The fee a loan pays depends on it.
+    TECH: only the [agencies] table is read; slotting.py validates the whole file
+      when the app starts. A program listed twice raises ValueError.
+    """
+    with path.open("rb") as f:
+        agencies = tomllib.load(f)["agencies"]
+    out: dict[str, str] = {}
+    for agency, programs in agencies.items():
+        for program in programs:
+            if program in out:
+                raise ValueError(f"slotting.toml lists {program} under two agencies.")
+            out[program] = agency
+    return out
+
+
+def check_fee_tables(cfg: Config, agency_of: dict[str, str]) -> None:
+    """Reject a [fees] table that would leave a loan without the fees it should have.
+
+    BUSINESS: every agency (and "none") needs a servicing fee; UMBS a guarantee fee
+      for every seller; GNMA II one guarantee fee; "none" no guarantee fee.
+    TECH: raises ValueError naming the table. Fees are numbers >= 0, in percent.
+    """
+    fees, sellers = cfg["fees"], set(cfg["parties"]["sellers"])
+    unmapped = set(cfg["programs"]) - set(agency_of)
+    if unmapped:
+        raise ValueError(f"slotting.toml [agencies] does not list {sorted(unmapped)}.")
+    if set(fees) != set(agency_of.values()):
+        raise ValueError(f"[fees] needs exactly one table per agency in slotting.toml: "
+                         f"{sorted(set(agency_of.values()))}, got {sorted(fees)}")
+    for agency, table in fees.items():
+        values = [table.get("sfee_pct"), table.get("gfee_pct"),
+                  *table.get("gfee_pct_by_seller", {}).values()]
+        if any(v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0)
+               for v in values) or table.get("sfee_pct") is None:
+            raise ValueError(f"[fees.{agency}]: sfee_pct is required and every fee is a number >= 0")
+        by_seller = table.get("gfee_pct_by_seller")
+        if by_seller is not None and set(by_seller) != sellers:
+            raise ValueError(f"[fees.{agency}]: gfee_pct_by_seller must list exactly the sellers in [parties]")
+        has_gfee = (by_seller is not None) + ("gfee_pct" in table)
+        if has_gfee != (0 if agency == "none" else 1):
+            raise ValueError(f"[fees.{agency}]: set {'no' if agency == 'none' else 'one'} guarantee fee "
+                             "(gfee_pct or gfee_pct_by_seller)")
+
+
+def derive_fees(ctx: RunContext, t: Tape) -> None:
+    """Servicing fee (SFEE) and guarantee fee (GFEE) per loan, in percent.
+
+    BUSINESS: SFEE by agency (UMBS 0.25, GNMA II 0.19, no agency 0.25); GFEE by
+      seller for UMBS, 0.06 for GNMA II, none (null) for Jumbo and Non-QM. Slotting
+      then works out net rate = note rate - SFEE - GFEE and the pool coupons.
+      Values are in the config ([fees]); the per-seller GFEEs are illustrative.
+    TECH: plain lookups, no random draw, so the seeded stream is untouched and
+      every earlier column stays the same. Missing GFEE is NaN (null in Parquet).
+    """
+    fees = ctx.cfg["fees"]
+    agency = np.array([ctx.agency_of[p] for p in t["program"]], dtype=object)
+    t["sfee_pct"] = np.array([fees[a]["sfee_pct"] for a in agency], dtype=float)
+    gfee = np.full(len(agency), np.nan)
+    for i, (a, seller) in enumerate(zip(agency, t["seller"])):
+        table = fees[a]
+        if "gfee_pct_by_seller" in table:
+            gfee[i] = table["gfee_pct_by_seller"][seller]
+        elif "gfee_pct" in table:
+            gfee[i] = table["gfee_pct"]
+    t["gfee_pct"] = gfee
+
+
 def hpi_level(cfg: Config, dates: np.ndarray) -> np.ndarray:
     """House price index level on each date (Jan 1 of the first year = 1.0).
 
@@ -783,6 +865,7 @@ def derive(ctx: RunContext, t: Tape) -> None:
     """Step 4: compute every field that follows from the drivers."""
     derive_terms(ctx, t)
     derive_note_rate(ctx, t)
+    derive_fees(ctx, t)
     derive_values(ctx, t)
     derive_arm_fields(ctx, t)
 
@@ -1049,7 +1132,8 @@ def generate_tape(n: int | None = None, seed: int | None = None, as_of: str | No
     TECH: arguments default to the config's run section and to the validated
       stories in spec_stories.toml (tests pass edited copies of either). Runs
       steps 2-5 on a dict of numpy arrays, then returns a DataFrame with COLUMNS in
-      order. Raises ValueError for invalid inputs or unsafe story rules.
+      order. Raises ValueError for invalid inputs, unsafe story rules or a [fees]
+      table that does not cover every agency and seller.
     """
     cfg = cfg or load_config()
     if stories is None:
@@ -1059,8 +1143,10 @@ def generate_tape(n: int | None = None, seed: int | None = None, as_of: str | No
     seed = run["seed_default"] if seed is None else seed
     as_of_day = np.datetime64(as_of or run["as_of_default"], "D")
     validate_inputs(cfg, n, as_of_day)
+    agency_of = load_agency_map()
+    check_fee_tables(cfg, agency_of)
     ctx = RunContext(cfg=cfg, rng=np.random.default_rng(seed), as_of=as_of_day,
-                     stories=tuple(stories))
+                     stories=tuple(stories), agency_of=agency_of)
     t = sample_drivers(ctx, n)
     force_coverage(ctx, t)
     derive(ctx, t)

@@ -1,8 +1,9 @@
 """Tests for Product Slotting (app/slotting.py, app/slotting_api.py, config/slotting.toml).
 
 BUSINESS: what a desk relies on before it prices a tape: every loan is either
-  slotted into one agency pool with a down and an up coupon, or not slotted with the
-  first reason it fails (no agency pool, no TBA product, not current); the coupon
+  slotted into one agency pool with a buy-up (down) and a buy-down (up) coupon from
+  its net rate (note rate - SFEE - GFEE, Step 6d), or not slotted with the first
+  reason it fails (no agency pool, no TBA product, not current, no fee); the coupon
   rule holds to the last decimal; LLB shows only the lowest tier a loan fits, and a
   loan can carry several stories; the seeded tape gives exactly the totals on the
   design board; one run at a time; one shared result that a restart clears; and a
@@ -40,6 +41,9 @@ PROGRAMS, PRODUCTS = list(GEN_CFG["programs"]), list(GEN_CFG["products"])
 PERF = main.API_CONFIG["performance"]
 WORDS = sl.load_slotting_words()
 BOARD_LOAN = "LN78265415"
+# BUSINESS: the seeded tape's coupon range under the Step 6d net-rate rule. Under the
+#   Step 5 rule (one 0.50 strip) it was "down 1.5 to 8.0, up 2.0 to 8.5".
+COUPON_RANGE = "buy-up 1.0 to 8.0, buy-down 1.5 to 8.5"
 
 
 # =============================================================================
@@ -110,11 +114,12 @@ def loan_row(client: TestClient, loan_id: str) -> dict[str, Any]:
 def test_seeded_tape_totals_match_the_board(totals: dict[str, Any]) -> None:
     """BUSINESS: the numbers on the "5 · Product Slotting" board are the real result:
       1,467 slotted (1,012 UMBS, 455 GNMA II); 533 not (312 no agency pool, 85 ARMs,
-      136 delinquent); 363 generic TBA, the rest with at least one story."""
+      136 delinquent, and none missing a fee: every agency loan on the seeded tape
+      carries both, Step 6d); 363 generic TBA, the rest with at least one story."""
     assert totals["loans"] == 2000
     assert totals["slotted"] == 1467 and totals["not_slotted"] == 533
     assert totals["by_agency"] == {"UMBS": 1012, "GNMA II": 455}
-    assert totals["by_reason"] == {"no_agency": 312, "product": 85, "status": 136}
+    assert totals["by_reason"] == {"no_agency": 312, "product": 85, "status": 136, "fee": 0}
     assert totals["generic_tba"] == 363 and totals["with_story"] == 1467 - 363
 
 
@@ -127,20 +132,27 @@ def test_seeded_tape_story_counts_match_the_board(totals: dict[str, Any]) -> Non
     assert totals["multi_story"] == 323
 
 
-def test_board_loan_fits_three_stories_at_umbs_2_5_and_3_0(client: TestClient, events: Any) -> None:
-    """BUSINESS: LN78265415 (NY, $268,800 original balance, FICO 674, note 3.125) fits
-      LLB 275K (its lowest tier), NY and Low FICO, at UMBS 2.5 down / 3.0 up."""
+def test_board_loan_fits_three_stories_at_umbs_2_0_and_2_5(client: TestClient, events: Any) -> None:
+    """BUSINESS: LN78265415 (NY, $268,800 original balance, FICO 674, note 3.125,
+      seller Alder & Finch Mortgage) fits LLB 275K (its lowest tier), NY and Low FICO.
+      Step 6d: net rate 3.125 - 0.25 SFEE - 0.60 GFEE = 2.275, so UMBS 2.0 buy-up
+      (27.5 bps excess) / 2.5 buy-down (22.5 bps shortfall). Under the Step 5 rule
+      (one 0.50 strip) it was 2.5 / 3.0, as the "5 · Product Slotting" board shows."""
     card = client.get(f"/api/loans/{BOARD_LOAN}/slots").json()
     assert card["slotted"] is True and card["agency"] == "UMBS" and card["term"] == "30Y"
-    assert (card["down_coupon"], card["up_coupon"]) == ("2.5", "3.0")
-    assert card["slot"] == "UMBS 30Y 2.5 / 3.0"
+    assert (card["down_coupon"], card["up_coupon"]) == ("2.0", "2.5")
+    assert (card["net_rate"], card["excess_bps"], card["shortfall_bps"]) == ("2.275", "27.5", "22.5")
+    assert card["net_line"] == ("Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 -> buy-up 2.0 (+27.5 bps), "
+                                "buy-down 2.5 (-22.5 bps)")
+    assert card["slot"] == "UMBS 30Y 2.0 / 2.5"
     assert [s["name"] for s in card["stories"]] == ["LLB_275K", "NY", "LOW_FICO"]
     assert [s["label"] for s in card["stories"]] == ["LLB 275K", "NY", "Low FICO"]
     assert card["stories"][0]["rule"] == "orig_upb <= 275000"
     assert card["stories"][0]["why"] == "Original balance $268,800 fits the $275K tier, the lowest it fits"
     assert card["stories"][2]["rule"] == "fico < 700" and "674" in card["stories"][2]["why"]
-    assert card["generic_tba"] == "Generic TBA · UMBS 30Y 2.5"
+    assert card["generic_tba"] == "Generic TBA · UMBS 30Y 2.0"
     assert card["loan"]["state"] == "NY" and card["loan"]["note_rate"] == 3.125
+    assert (card["loan"]["sfee_pct"], card["loan"]["gfee_pct"]) == (0.25, 0.6)
     assert card["not_slotted"] is None
 
 
@@ -148,15 +160,16 @@ def test_board_loan_fits_three_stories_at_umbs_2_5_and_3_0(client: TestClient, e
 # The event stream
 # =============================================================================
 
-def test_run_streams_13_steps_then_done(events: list[tuple[str, dict[str, Any]]]) -> None:
-    """BUSINESS: the visitor watches 13 steps in the board's order, each with a
-      commentary line, the progress rising to 100%, then the totals.
-    TECH: step numbers 1..13, percent strictly rising, ending at 100."""
+def test_run_streams_14_steps_then_done(events: list[tuple[str, dict[str, Any]]]) -> None:
+    """BUSINESS: the visitor watches 14 steps in the board's order, each with a
+      commentary line, the progress rising to 100%, then the totals. Step 6d added
+      the fee check after the delinquency check.
+    TECH: step numbers 1..14, percent strictly rising, ending at 100."""
     steps = [d for k, d in events if k == "step"]
-    assert [k for k, _ in events] == ["step"] * 13 + ["done"]
-    assert [s["step"] for s in steps] == list(range(1, 14)) and {s["steps"] for s in steps} == {13}
+    assert [k for k, _ in events] == ["step"] * 14 + ["done"]
+    assert [s["step"] for s in steps] == list(range(1, 15)) and {s["steps"] for s in steps} == {14}
     assert [s["kind"] for s in steps] == ["load_tape", "load_rules", "agency", "product", "status",
-                                          "eligible", "coupons", "story", "story", "story", "story",
+                                          "fee", "eligible", "coupons", "story", "story", "story", "story",
                                           "overlaps", "write"]
     percents = [s["percent"] for s in steps]
     assert percents == sorted(set(percents)) and percents[-1] == 100
@@ -172,13 +185,15 @@ def test_commentary_lines_carry_the_real_counts(events: list[tuple[str, dict[str
     assert lines[2] == "312 Jumbo and Non-QM loans have no agency pool: not slotted"
     assert lines[3] == "85 loans have no fixed-rate TBA coupon (5/6 ARM, 7/6 ARM, 10/6 ARM): not slotted"
     assert lines[4] == "136 delinquent loans: agency pools take current loans only"
-    assert lines[5] == "1,467 loans to slot: 1,012 into UMBS, 455 into GNMA II"
-    assert lines[6].endswith("down 1.5 to 8.0, up 2.0 to 8.5")
-    assert lines[7] == "LLB: 974 loans fit a low-loan-balance tier, 55 of them the $85K tier"
-    assert lines[8:11] == ["NY: 72 loans (state = 'NY')", "PR: 17 loans (state = 'PR')",
+    assert lines[5] == "0 loans have no servicing or guarantee fee on the tape: not slotted"
+    assert lines[6] == "1,467 loans to slot: 1,012 into UMBS, 455 into GNMA II"
+    assert lines[7].startswith("Buy-up and buy-down coupons set from each net rate (note rate - SFEE - GFEE)")
+    assert lines[7].endswith(COUPON_RANGE)
+    assert lines[8] == "LLB: 974 loans fit a low-loan-balance tier, 55 of them the $85K tier"
+    assert lines[9:12] == ["NY: 72 loans (state = 'NY')", "PR: 17 loans (state = 'PR')",
                            "Low FICO: 379 loans (fico < 700)"]
-    assert lines[11] == "323 loans fit more than one story; the hover lists them all"
-    assert lines[12] == "Wrote 1,467 slots to the Loan Tape; 363 loans have no story and go generic TBA"
+    assert lines[12] == "323 loans fit more than one story; the hover lists them all"
+    assert lines[13] == "Wrote 1,467 slots to the Loan Tape; 363 loans have no story and go generic TBA"
 
 
 def test_done_event_is_the_status(client: TestClient, events: list[tuple[str, dict[str, Any]]]) -> None:
@@ -215,7 +230,7 @@ def test_after_a_run_the_grid_gains_slot_and_spec_stories(client: TestClient, ev
     assert new["slot"]["label"] == "Slot" and new["spec_stories"]["label"] == "Spec Stories"
     assert all(c["kind"] == "text" and c["default_visible"] for c in new.values())
     row = loan_row(client, BOARD_LOAN)
-    assert (row["slot"], row["spec_stories"]) == ("UMBS 30Y 2.5 / 3.0", "LLB 275K, NY, Low FICO")
+    assert (row["slot"], row["spec_stories"]) == ("UMBS 30Y 2.0 / 2.5", "LLB 275K, NY, Low FICO")
 
 
 def test_status_summarises_the_rules_a_run_checks(fresh: TestClient) -> None:
@@ -370,10 +385,10 @@ def test_a_run_that_fails_sends_an_error_and_keeps_the_last_result(
         raise duckdb.Error("disk on fire")
     monkeypatch.setattr(sl.SlottingRun, "step_coupons", broken)
     out = sse(client.post("/api/slotting/run").text)
-    assert [k for k, _ in out] == ["step"] * 6 + ["error"]
+    assert [k for k, _ in out] == ["step"] * 7 + ["error"]  # coupons is step 8 since Step 6d
     assert out[-1][1] == {"message": WORDS["errors"]["failed"]}
     assert (service.run_at, service.totals) == before and not service.lock.locked()
-    assert loan_row(client, BOARD_LOAN)["slot"] == "UMBS 30Y 2.5 / 3.0"
+    assert loan_row(client, BOARD_LOAN)["slot"] == "UMBS 30Y 2.0 / 2.5"
 
 
 def test_a_second_run_replaces_the_first_with_the_same_result(client: TestClient, events: Any) -> None:
@@ -419,38 +434,45 @@ def test_a_run_teaches_ask_the_tape_the_slotting_stage(fresh: TestClient, client
 # Every loan, checked independently against slotting.toml
 # =============================================================================
 
-def expected_slot(loan: pd.Series, cfg: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
-    """(reason, down, up) for one loan, read straight from slotting.toml with Decimal.
+def expected_slot(loan: pd.Series, cfg: dict[str, Any]) -> tuple[str | None, ...]:
+    """(reason, down, up, net, excess, shortfall) for one loan, from slotting.toml and
+    the loan's own fees, with Decimal.
 
-    BUSINESS: the same three checks in the same order, and
-      down = FLOOR((note - strip) / step) x step, up = down + step, in percent.
+    BUSINESS: the same four checks in the same order, and in percent (Step 6d):
+      net = note - SFEE - GFEE, down = FLOOR(net / step) x step, up = down + step;
+      excess = (net - down) x 100 and shortfall = (up - net) x 100, in bps.
     """
     pools = {p for agency, progs in cfg["agencies"].items() if agency != "none" for p in progs}
     if loan.program not in pools:
-        return "no_agency", None, None
+        return "no_agency", None, None, None, None, None
     if loan["product"] not in cfg["products"]:
-        return "product", None, None
+        return "product", None, None, None, None, None
     if loan.dq_status != cfg["status"]["eligible"]:
-        return "status", None, None
-    strip = Decimal(str(cfg["coupons"]["min_strip_pct"]))
+        return "status", None, None, None, None, None
+    if pd.isna(loan.sfee_pct) or pd.isna(loan.gfee_pct):
+        return "fee", None, None, None, None, None
     step = Decimal(str(cfg["coupons"]["coupon_step_pct"]))
-    down = ((Decimal(str(loan.note_rate)) - strip) / step).to_integral_value(ROUND_FLOOR) * step
-    return None, f"{down:.1f}", f"{down + step:.1f}"
+    net = Decimal(str(loan.note_rate)) - Decimal(str(loan.sfee_pct)) - Decimal(str(loan.gfee_pct))
+    down = (net / step).to_integral_value(ROUND_FLOOR) * step
+    return (None, f"{down:.1f}", f"{down + step:.1f}", f"{net:.3f}",
+            f"{(net - down) * 100:.2f}", f"{(down + step - net) * 100:.2f}")
 
 
 def test_every_loan_matches_an_independent_reading(client: TestClient, events: Any, tape_dir: Path) -> None:  # noqa: F811
-    """BUSINESS: every one of the 2,000 loans gets the reason and coupons the rules
-      say, not just the totals.
+    """BUSINESS: every one of the 2,000 loans gets the reason, coupons, net rate,
+      excess and shortfall the rules say, not just the totals.
     TECH: pandas reads the Parquet tape and Python's Decimal does the arithmetic,
       independent of the DuckDB SQL under test."""
     with sl.SLOTTING_PATH.open("rb") as f:
         cfg = tomllib.load(f)
     tape = pd.read_parquet(tape_dir / main.TAPE_FILE).set_index("loan_id")
     got = client.app.state.store.con.execute(
-        "SELECT loan_id, reason, CAST(down_coupon AS VARCHAR), CAST(up_coupon AS VARCHAR) FROM slots").fetchall()
+        "SELECT loan_id, reason, CAST(down_coupon AS VARCHAR), CAST(up_coupon AS VARCHAR), "
+        "CAST(net_rate AS VARCHAR), CAST(excess_bps AS VARCHAR), CAST(shortfall_bps AS VARCHAR) "
+        "FROM slots").fetchall()
     assert len(got) == len(tape)
-    for loan_id, reason, down, up in got:
-        assert (reason, down, up) == expected_slot(tape.loc[loan_id], cfg), loan_id
+    for loan_id, *slot in got:
+        assert tuple(slot) == expected_slot(tape.loc[loan_id], cfg), loan_id
 
 
 # =============================================================================
@@ -458,7 +480,8 @@ def test_every_loan_matches_an_independent_reading(client: TestClient, events: A
 # =============================================================================
 
 BASE_LOAN = {"loan_id": "LN00000001", "program": "Conventional", "product": "30Y Fixed",
-             "dq_status": "Current", "note_rate": 6.0, "orig_upb": 400000, "state": "TX", "fico": 760}
+             "dq_status": "Current", "note_rate": 6.0, "sfee_pct": 0.25, "gfee_pct": 0.50,
+             "orig_upb": 400000, "state": "TX", "fico": 760}
 
 
 @pytest.fixture(scope="module")
@@ -471,12 +494,15 @@ def slot_one(rules: sl.SlottingRules, **fields: Any) -> dict[str, Any]:
     """Run the one-pass SQL on a one-loan tape (BASE_LOAN with fields overridden).
 
     TECH: con.register makes a pandas DataFrame queryable as a DuckDB view; it is
-      copied into a real `loans` table, the name slots_sql reads.
+      copied into a real `loans` table, the name slots_sql reads. The fees are cast
+      to DOUBLE, as on the tape, so a None fee is a NULL DOUBLE, not a NULL of
+      unknown type.
     """
     con = duckdb.connect()
     try:
         con.register("one_loan", pd.DataFrame([{**BASE_LOAN, **fields}]))
-        con.execute("CREATE TABLE loans AS SELECT * FROM one_loan")
+        con.execute("CREATE TABLE loans AS SELECT * REPLACE (CAST(sfee_pct AS DOUBLE) AS sfee_pct, "
+                    "CAST(gfee_pct AS DOUBLE) AS gfee_pct) FROM one_loan")
         sql, params = sl.slots_sql(rules, WORDS)
         result = con.execute(sql, params)
         return dict(zip([d[0] for d in result.description], result.fetchone()))
@@ -484,18 +510,52 @@ def slot_one(rules: sl.SlottingRules, **fields: Any) -> dict[str, Any]:
         con.close()
 
 
-@pytest.mark.parametrize("note, down, up", [
-    (3.125, "2.5", "3.0"),   # 3.125 - 0.50 = 2.625 -> down 2.5 (the board's loan)
-    (3.0, "2.5", "3.0"),     # 2.50 exactly on a step stays 2.5
-    (2.875, "2.0", "2.5"),   # 2.375 rounds DOWN to 2.0, never to the nearest
-    (6.999, "6.0", "6.5"),   # 6.499 still rounds down
-    (7.0, "6.5", "7.0"),
+@pytest.mark.parametrize("program, note, sfee, gfee, down, up, net, excess, shortfall", [
+    # BUSINESS: the Step 6d worked example: 6.375 - 0.25 - 0.50 = 5.625 -> buy-up 5.5
+    #   with 12.5 bps excess, buy-down 6.0 with 37.5 bps shortfall.
+    ("Conventional", 6.375, 0.25, 0.50, "5.5", "6.0", "5.625", "12.50", "37.50"),
+    # BUSINESS: net exactly on a coupon: that coupon is the buy-up, 0 excess, and the
+    #   buy-down is one full step (50 bps) above.
+    ("Conventional", 6.25, 0.25, 0.50, "5.5", "6.0", "5.500", "0.00", "50.00"),
+    # BUSINESS: a seller with a 0.425 GFEE (Tidewren): net 5.700, off the eighths.
+    ("Conventional", 6.375, 0.25, 0.425, "5.5", "6.0", "5.700", "20.00", "30.00"),
+    # BUSINESS: rounds DOWN, never to the nearest: net 6.249 -> 6.0, not 6.5.
+    ("High-Balance", 6.999, 0.25, 0.50, "6.0", "6.5", "6.249", "24.90", "25.10"),
+    # BUSINESS: GNMA II by hand: 6.375 - 0.19 SFEE - 0.06 GFEE = 6.125 -> buy-up 6.0
+    #   (12.5 bps excess), buy-down 6.5 (37.5 bps shortfall).
+    ("FHA", 6.375, 0.19, 0.06, "6.0", "6.5", "6.125", "12.50", "37.50"),
+    # BUSINESS: GNMA II exactly on a coupon: 6.25 - 0.25 = 6.0 -> 6.0 with 0 excess.
+    ("VA", 6.25, 0.19, 0.06, "6.0", "6.5", "6.000", "0.00", "50.00"),
 ])
-def test_coupon_rule_worked_examples(rules: sl.SlottingRules, note: float, down: str, up: str) -> None:
-    """BUSINESS: down = note rate - 0.50 strip, rounded DOWN to 0.5; up = down + 0.5.
-      Rounding down keeps at least the minimum strip for servicing and the guarantee fee."""
-    row = slot_one(rules, note_rate=note)
+def test_coupon_rule_worked_examples(rules: sl.SlottingRules, program: str, note: float, sfee: float,
+                                     gfee: float, down: str, up: str, net: str, excess: str,
+                                     shortfall: str) -> None:
+    """BUSINESS: net rate = note rate - SFEE - GFEE; buy-up (down) = net rounded DOWN
+      to 0.5; buy-down (up) = buy-up + 0.5; excess and shortfall are the gaps in bps,
+      and always add up to one step (50 bps)."""
+    row = slot_one(rules, program=program, note_rate=note, sfee_pct=sfee, gfee_pct=gfee)
     assert (str(row["down_coupon"]), str(row["up_coupon"])) == (down, up)
+    assert (str(row["net_rate"]), str(row["excess_bps"]), str(row["shortfall_bps"])) == (net, excess, shortfall)
+    assert row["excess_bps"] + row["shortfall_bps"] == 50
+
+
+@pytest.mark.parametrize("fields", [{"sfee_pct": None}, {"gfee_pct": None},
+                                    {"sfee_pct": None, "gfee_pct": None},
+                                    {"program": "FHA", "gfee_pct": None}])
+def test_a_slottable_loan_missing_a_fee_is_not_slotted(rules: sl.SlottingRules, fields: dict[str, Any]) -> None:
+    """BUSINESS: with no servicing or no guarantee fee there is no net rate, so no
+      coupon: the loan is not slotted, "No servicing or guarantee fee", and has no
+      coupons, net rate, excess or shortfall."""
+    row = slot_one(rules, **fields)
+    assert row["reason"] == sl.NO_FEE and row["eligible"] is False
+    assert row["spec_stories"] == "No servicing or guarantee fee" and row["slot"] == "Not slotted"
+    assert all(row[k] is None for k in ("down_coupon", "up_coupon", "net_rate", "excess_bps", "shortfall_bps"))
+
+
+def test_a_jumbo_loan_with_no_gfee_is_no_agency_pool(rules: sl.SlottingRules) -> None:
+    """BUSINESS: Jumbo and Non-QM loans have no GFEE on the tape because they have no
+      agency; the reason stays "No agency pool", the first check they fail."""
+    assert slot_one(rules, program="Jumbo", gfee_pct=None)["reason"] == sl.NO_AGENCY
 
 
 @pytest.mark.parametrize("fields, reason", [
@@ -503,14 +563,15 @@ def test_coupon_rule_worked_examples(rules: sl.SlottingRules, note: float, down:
     ({"product": "7/6 ARM", "dq_status": "60"}, "product"),
     ({"dq_status": "30"}, "status"),
     ({"dq_status": "REO"}, "status"),
+    ({"dq_status": "30", "gfee_pct": None}, "status"),  # delinquent comes before a missing fee
     ({"program": "Non-QM"}, "no_agency"),
     ({"program": "Non-QM", "product": "30Y Fixed IO"}, "no_agency"),
     ({}, None),
 ])
 def test_the_first_failing_check_is_the_reason(rules: sl.SlottingRules, fields: dict[str, Any],
                                                reason: str | None) -> None:
-    """BUSINESS: checks run agency, then product, then status; a Jumbo ARM that is
-      60 days late is "no agency pool", so the totals never double count."""
+    """BUSINESS: checks run agency, then product, then status, then fees; a Jumbo ARM
+      that is 60 days late is "no agency pool", so the totals never double count."""
     row = slot_one(rules, **fields)
     assert row["reason"] == reason and row["eligible"] is (reason is None)
     assert (row["down_coupon"] is None) is (reason is not None)
@@ -562,8 +623,9 @@ def write_config(tmp_path: Path, old: str, new: str) -> Path:
     ('"15Y Fixed" = "15Y"', '"15Y Fixed" = ""', "each with a term label"),
     ("coupon_step_pct = 0.5", "coupon_step_pct = 0.5\nmax_spread_pct = 2.5", "keys must be"),
     ("coupon_step_pct = 0.5", "coupon_step_pct = 0", "above 0"),
-    ("min_strip_pct = 0.50", "min_strip_pct = -0.25", "at least 0"),
-    ("min_strip_pct = 0.50", 'min_strip_pct = "0.50"', "must be a number"),
+    ("coupon_step_pct = 0.5", 'coupon_step_pct = "0.5"', "must be a number"),
+    # BUSINESS: the Step 5 strip is gone; a copy of it left behind stops the app.
+    ("coupon_step_pct = 0.5", "min_strip_pct = 0.50\ncoupon_step_pct = 0.5", "removed in Step 6d"),
     ('eligible = "Current"', 'eligible = ["Current", "30"]', "one MBA status"),
     # TECH: "\n[coupons]\n" is the section header line; the bare text also
     #   appears in the file's header comment, which must not be the one replaced.
@@ -575,6 +637,14 @@ def test_bad_config_stops_the_app(tmp_path: Path, old: str, new: str, message: s
     path = write_config(tmp_path, old, new)
     with pytest.raises(ValueError, match=message.replace("[", r"\[").replace("]", r"\]")):
         sl.load_slotting_rules(list(BASE_LOAN), PROGRAMS, PRODUCTS, path=path)
+
+
+def test_a_tape_without_fee_columns_stops_the_app() -> None:
+    """BUSINESS: the coupon rule reads each loan's SFEE and GFEE; a tape without those
+      columns must stop the app, not slot every loan as missing a fee."""
+    columns = [c for c in BASE_LOAN if c != "gfee_pct"]
+    with pytest.raises(ValueError, match=r"no \['gfee_pct'\] column"):
+        sl.load_slotting_rules(columns, PROGRAMS, PRODUCTS)
 
 
 def test_unknown_field_in_a_slot_template_is_refused(rules: sl.SlottingRules) -> None:
@@ -594,11 +664,14 @@ def test_words_cover_every_story_family_and_reason(rules: sl.SlottingRules) -> N
 
 def test_unsourced_rules_are_flagged_in_public_sources() -> None:
     """BUSINESS: every rule traces to a public source, or is flagged as having none:
-      the GNMA II mapping, Non-QM and the 0.50 strip are flagged, and the agency
-      eligibility row names the slotting config."""
+      the GNMA II mapping, Non-QM and the per-seller GFEE (Step 6d) are flagged, the
+      retired 0.50 strip is gone, Ginnie Mae's MBS Guide backs the GNMA II fees, and
+      the agency eligibility row names the slotting config."""
     section = SOURCES.split("## Rules without a recorded source", 1)[1]
-    for rule in ("GNMA II", "Non-QM", "0.50"):
+    for rule in ("GNMA II", "Non-QM", "gfee_pct_by_seller"):
         assert rule in section
+    assert "min_strip_pct" not in SOURCES
+    assert "Ginnie Mae MBS Guide" in SOURCES.split("## Rules without a recorded source", 1)[0]
     assert "slotting.toml" in SOURCES.split("## Rules without a recorded source", 1)[0]
 
 

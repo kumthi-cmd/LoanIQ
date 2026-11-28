@@ -4,8 +4,8 @@
  * BUSINESS: what a visitor does on the "5 · Product Slotting" board: click Product
  *   Slotting in the sidebar, read what will run, run it, watch the commentary to the
  *   totals, land on the updated Loan Tape with Slot and Spec Stories, and hover the
- *   board's loan (LN78265415) to see UMBS 30Y at 2.5 / 3.0 with LLB 275K, NY and Low
- *   FICO. Every number checked comes from the API, not from the board.
+ *   board's loan (LN78265415) to see UMBS 30Y at 2.0 buy-up / 2.5 buy-down (Step 6d:
+ *   from its net rate, shown as one line) with LLB 275K, NY and Low FICO. Every number checked comes from the API, not from the board.
  * TECH:
  *   - A run changes the one shared server for every test after it, so this file runs
  *     in its own Playwright project that depends on the main one and so runs last
@@ -58,7 +58,8 @@ test("runs Product Slotting from the sidebar and updates the Loan Tape", async (
   const status = await (await request.get("/api/slotting/status")).json();
   const t = status.totals;
   await expect(running).toContainText(`${fmt(t.slotted)} of ${fmt(t.loans)} loans slotted`);
-  await expect(running.getByRole("listitem")).toHaveCount(13);
+  // BUSINESS: 14 commentary lines since Step 6d added the fee check (was 13).
+  await expect(running.getByRole("listitem")).toHaveCount(14);
   await expect(running).toContainText(`${fmt(t.by_reason.no_agency)} Jumbo and Non-QM loans have no agency pool`);
   await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 5_000 });
 
@@ -72,7 +73,7 @@ test("runs Product Slotting from the sidebar and updates the Loan Tape", async (
   await expect(panel).toContainText(fmt(t.stories.LLB));
 });
 
-test("hovering the board's loan shows its coupons and three spec stories", async ({ page, request }) => {
+test("hovering the board's loan shows its coupons, its net-rate line and three spec stories", async ({ page, request }) => {
   await ensureSlotted(request);
   const card = await (await request.get(`/api/loans/${BOARD_LOAN}/slots`)).json();
   await openTape(page);
@@ -82,7 +83,9 @@ test("hovering the board's loan shows its coupons and three spec stories", async
   await grid.getByText(BOARD_LOAN, { exact: true }).hover();
   const tip = page.getByRole("tooltip");
   await expect(tip).toContainText(`${card.agency} ${card.term}`);
-  await expect(tip).toContainText(`Down ${card.down_coupon} · Up ${card.up_coupon}`);
+  await expect(tip).toContainText(`Buy-up ${card.down_coupon} · Buy-down ${card.up_coupon}`);
+  // BUSINESS: Step 6d: where the coupons come from: note - SFEE - GFEE = net rate.
+  await expect(tip).toContainText(card.net_line);
   for (const story of card.stories) await expect(tip).toContainText(`${story.label} spec`);
   await expect(tip).toContainText("LLB 275K spec");
   await expect(tip).toContainText(card.generic_tba);

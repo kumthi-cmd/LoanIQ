@@ -497,6 +497,8 @@ class TapeTools:
             lines.append(f"Not slotted ({card.not_slotted.short}): {card.not_slotted.text}")
         else:
             lines.append(f"{card.agency} {card.term}: down coupon {card.down_coupon}, up coupon {card.up_coupon}")
+            # BUSINESS: where the coupons come from (Step 6d), the same line as the hover.
+            lines.append(card.net_line or "")
             lines += [f"Spec story {s.label}: {s.why} (rule: {s.rule})" for s in card.stories]
             lines.append(f"{card.generic_tba} ({card.generic_note})")
         return "\n".join(lines), data, {"loan_id": loan_id}

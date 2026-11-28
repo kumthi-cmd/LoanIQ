@@ -20,7 +20,7 @@
 import type { CellClassParams, ColDef, ValueFormatterParams } from "ag-grid-community";
 import type { ColumnInfo, LoanRow } from "../api/types";
 import { columnTerms, termTooltip } from "../content/content";
-import { formatBoolean, formatDate, formatNumber, numberFormatFor } from "./columnFormats";
+import { bpsToPercent, formatBoolean, formatDate, formatNumber, numberFormatFor, percentToBpsText } from "./columnFormats";
 import { DEFAULT_COLUMN_WIDTHS, SLOT_COLUMN_WIDTHS } from "./gridConfig";
 import { LoanIdCell } from "./LoanIdCell";
 import { SlotCell } from "./SlotCell";
@@ -69,11 +69,15 @@ function kindSettings(col: ColumnInfo): Partial<ColDef<LoanRow>> {
     case "number": {
       const format = numberFormatFor(col.name);
       const formatter: Formatter = (p) => formatNumber(p.value, format);
+      // BUSINESS: fee columns (Step 6d) are shown in bps, so their filter reads bps
+      //   too. TECH: numberParser / numberFormatter are AG Grid number-filter hooks:
+      //   the box shows and takes bps, the filter model keeps percent.
+      const bpsFilter = format === "feeBps" ? { numberParser: bpsToPercent, numberFormatter: percentToBpsText } : {};
       return {
         type: "rightAligned",
         valueFormatter: formatter,
         filter: "agNumberColumnFilter",
-        filterParams: { filterOptions: NUMBER_FILTER_OPTIONS, maxNumConditions: 2 },
+        filterParams: { filterOptions: NUMBER_FILTER_OPTIONS, maxNumConditions: 2, ...bpsFilter },
       };
     }
     case "date": {

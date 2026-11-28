@@ -495,12 +495,18 @@ export interface components {
          *     BUSINESS: the loan's own facts, its pool and coupons (percent, as text, e.g.
          *       "2.5"), every story it fits with the rule and the reason, and the generic TBA
          *       slot that is always open; or, if it is not slotted, why.
+         *       Step 6d: down_coupon is the buy-up coupon and up_coupon the buy-down coupon,
+         *       both from net_rate (note rate - SFEE - GFEE, percent, e.g. "5.625");
+         *       excess_bps and shortfall_bps are the gaps to them in bps ("12.5", "37.5");
+         *       net_line is the one-line sum the hover card shows.
          */
         LoanSlots: {
             /** Agency */
             agency?: string | null;
             /** Down Coupon */
             down_coupon?: string | null;
+            /** Excess Bps */
+            excess_bps?: string | null;
             /** Generic Note */
             generic_note?: string | null;
             /** Generic Tba */
@@ -511,12 +517,18 @@ export interface components {
             };
             /** Loan Id */
             loan_id: string;
+            /** Net Line */
+            net_line?: string | null;
+            /** Net Rate */
+            net_rate?: string | null;
             not_slotted?: components["schemas"]["NotSlotted"] | null;
             /**
              * Run At
              * Format: date-time
              */
             run_at: string;
+            /** Shortfall Bps */
+            shortfall_bps?: string | null;
             /** Slot */
             slot: string;
             /** Slotted */
@@ -853,10 +865,11 @@ export interface components {
          *
          *     BUSINESS: slotted + not_slotted = loans. by_agency: UMBS and GNMA II loans;
          *       by_reason: not-slotted loans by the first check they failed (no_agency,
-         *       product, status); stories: slotted loans per story family (a loan can count in
+         *       product, status, fee: no servicing or guarantee fee, Step 6d); stories: slotted loans per story family (a loan can count in
          *       several); tiers: per LLB tier, loans whose lowest fitting tier it is;
          *       multi_story: loans with more than one story; generic_tba: slotted loans with
-         *       none. coupons: the down and up coupon range, percent, as text ("1.5").
+         *       none. coupons: the down (buy-up) and up (buy-down) coupon range, percent,
+         *       as text ("1.5").
          */
         SlottingTotals: {
             /** By Agency */

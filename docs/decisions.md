@@ -1,6 +1,42 @@
 # Decisions
 One entry per design decision, newest first.
 
+## 2026-11-28: Per-loan servicing and guarantee fees; coupons from the net rate
+Decision (Step 6d): every loan on the tape carries its own servicing fee (`sfee_pct`)
+and guarantee fee (`gfee_pct`), in percent like `note_rate`, set in
+`loan_tape_gen.toml` `[fees]` by agency. UMBS: SFEE 0.25 (Fannie Mae Selling Guide
+minimum servicing) and a GFEE per seller, from 0.425 to 0.600 (illustrative, no
+public source). GNMA II: SFEE 0.19 (Ginnie Mae MBS Guide ch. 24 minimum servicing)
+and GFEE 0.06 (ch. 6 guaranty fee). Jumbo and Non-QM: SFEE 0.25, no GFEE (no
+agency). Slotting drops `min_strip_pct` and, for UMBS and GNMA II alike, works out:
+- net rate = note rate - SFEE - GFEE
+- buy-up coupon (code: `down_coupon`) = net rate rounded down to the coupon step;
+  excess = net - coupon
+- buy-down coupon (code: `up_coupon`) = buy-up + one step; shortfall = coupon - net
+- e.g. note 6.375, SFEE 0.25, GFEE 0.50: net 5.625 -> buy-up 5.5 (12.5 bps excess),
+  buy-down 6.0 (37.5 bps shortfall). A net rate exactly on a coupon is the buy-up
+  coupon with 0 excess.
+
+A loan that passes the agency, product and status checks but is missing a fee is not
+slotted: "No servicing or guarantee fee" (a fourth check, and a 14th run step).
+The fees make no random draw: they follow from the program and the seller, so every
+earlier column of the seeded tape is unchanged (a test hashes them). The program ->
+agency map stays in `slotting.toml` only; the generator reads it from there.
+Why: the coupons a loan can reach depend on what it really pays out of its note
+rate, which differs by agency and seller. One 0.50 strip hid that, and Best Execution
+(6e) needs the excess and shortfall to price a buy-up or a buy-down.
+Known simplification: GNMA II uses the UMBS buy-up / buy-down rule. Ginnie Mae has no
+guarantee-fee buy-up or buy-down, and the buy-down coupon breaks Ginnie's rule that the
+note rate sits 25 to 75 bps above the pool coupon. The buy-up coupon always respects
+that window (net = note - 0.25, so note - coupon is between 0.25 and 0.75).
+Effect on the seeded tape: the slot counts are unchanged; coupons move (UMBS strips
+are now 0.675 to 0.85, GNMA II 0.25). The board's loan LN78265415 (Alder & Finch,
+note 3.125) moves from UMBS 2.5 / 3.0 to 2.0 / 2.5. The "5 · Product Slotting" design
+board still shows 2.5 / 3.0.
+Display: the Loan Tape shows SFEE and GFEE in bps, off by default; the filter takes
+bps and sends percent, so the API and Ask the Tape's links stay in percent.
+Supersedes: "2026-11-25: The coupon rule: one minimum strip, round down, one step up".
+
 ## 2026-11-28: The Price Grid is a plain table, traded coupons first, colour for meaning
 Decision (Step 6c): the Price Grid screen (`/prices`) follows the "6 · Price Grid"
 design (a Claude Design canvas drawn from the plan and reviewed before any code):

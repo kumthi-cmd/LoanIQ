@@ -33,10 +33,13 @@ filters.
 The grid opens on the fields a trader reads first; **Columns** adds any of the
 others. Sort and filter any column: the largest balances, FICO under 680, every loan
 in a state. Delinquency status is shown in red unless the loan is Current. Hover a
-term or a column header to read its definition.
+term or a column header to read its definition. **SFEE** and **GFEE** (under Columns)
+are each loan's servicing and guarantee fees, shown in basis points; their filters take
+bps too.
 
 **Product Slotting** (in the sidebar, or the Slotting panel) slots the whole tape and
-adds two columns: **Slot**, the pool and its down and up coupons, and **Spec Stories**.
+adds two columns: **Slot**, the pool and its buy-up and buy-down coupons (from the net
+rate: note rate minus SFEE and GFEE), and **Spec Stories**.
 Hover a loan ID to see where that loan can go, or why it cannot. "Explain" above this
 text switches to Product Slotting's own explanation.
 

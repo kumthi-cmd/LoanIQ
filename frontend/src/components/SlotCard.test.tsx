@@ -2,8 +2,8 @@
  * Tests for components/SlotCard.tsx, the loan hover card, and the slot grid cells.
  *
  * BUSINESS: protects what a trader reads on hover: for LN78265415 (the board's loan)
- *   UMBS 30Y at 2.5 down / 3.0 up, three spec stories each with its rule and why, and
- *   the generic TBA slot; for an ARM, "Not slotted" and the reason. The same loan
+ *   UMBS 30Y at 2.0 buy-up / 2.5 buy-down with the net-rate line behind them (Step
+ *   6d), three spec stories each with its rule and why, and the generic TBA slot; for an ARM, "Not slotted" and the reason. The same loan
  *   hovered twice asks the server once. In the grid, stories are pills and "Generic
  *   TBA", the not-slotted reasons and "Not slotted" are quiet text.
  * TECH: fetch is mocked per URL; the cells are rendered with the props AG Grid would
@@ -36,13 +36,18 @@ describe("SlotCard", () => {
     const card = await screen.findByRole("tooltip");
     expect(await within(card).findByText("Slotted")).toBeInTheDocument();
     expect(within(card).getByText("UMBS 30Y")).toBeInTheDocument();
+    expect(within(card).getByText("2.0")).toBeInTheDocument();
     expect(within(card).getByText("2.5")).toBeInTheDocument();
-    expect(within(card).getByText("3.0")).toBeInTheDocument();
+    expect(within(card).getByText(/^Buy-up/)).toBeInTheDocument();
+    // BUSINESS: Step 6d: the card shows where the coupons come from, in bps.
+    expect(within(card).getByText(
+      "Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 -> buy-up 2.0 (+27.5 bps), buy-down 2.5 (-22.5 bps)",
+    )).toBeInTheDocument();
     expect(within(card).getByText("Where it can go · 3 spec stories")).toBeInTheDocument();
     expect(within(card).getByText("LLB 275K spec")).toBeInTheDocument();
     expect(within(card).getByText("orig_upb <= 275000")).toBeInTheDocument();
     expect(within(card).getByText(/fits the \$275K tier, the lowest it fits/)).toBeInTheDocument();
-    expect(within(card).getByText("Generic TBA · UMBS 30Y 2.5")).toBeInTheDocument();
+    expect(within(card).getByText("Generic TBA · UMBS 30Y 2.0")).toBeInTheDocument();
     expect(within(card).getByText("$268,800")).toBeInTheDocument(); // TECH: the app's money format, whole dollars
     expect(within(card).getByText("3.125%")).toBeInTheDocument();
   });
@@ -53,6 +58,7 @@ describe("SlotCard", () => {
     expect(await within(card).findByText(/has no fixed-rate TBA coupon/)).toBeInTheDocument();
     expect(within(card).getAllByText("Not slotted").length).toBeGreaterThan(0);
     expect(within(card).queryByText(/Generic TBA/)).toBeNull();
+    expect(within(card).queryByText(/= net/)).toBeNull(); // TECH: no net line without a slot
   });
 
   it("asks the server once per loan and run", async () => {

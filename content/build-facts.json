@@ -1,8 +1,8 @@
 {
-  "backendTests": 709,
-  "frontendTests": 278,
+  "backendTests": 731,
+  "frontendTests": 284,
   "e2eTests": 35,
   "backendCoverage": 99.1,
-  "commits": 27,
-  "date": "2026-11-27"
+  "commits": 28,
+  "date": "2026-11-28"
 }

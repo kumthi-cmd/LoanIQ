@@ -154,7 +154,9 @@ def test_every_golden_question_passes_on_the_fake(make_service: Any) -> None:
     assert failed == []
     assert 18 <= len(bare) - 1 <= 25 and "slots_before_run" in [r.id for r in bare]
     assert sorted(r.id for r in slotted) == sorted(
-        ["slotted_count", "umbs_upb", "llb_85k", "ny_story", "not_slotted_delinquent", "why_not_slotted"])
+        ["slotted_count", "umbs_upb", "llb_85k", "ny_story", "not_slotted_delinquent", "why_not_slotted",
+         # BUSINESS: Step 6d: the net rate and its excess, from each loan's own fees.
+         "umbs_wa_net_rate", "zero_excess_count"])
     assert all(r.fallback_reason is None and r.provider == "fake" for r in results)
 
 

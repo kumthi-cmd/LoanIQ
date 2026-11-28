@@ -6,8 +6,10 @@ Where it sits:
     -> Ask the Tape's explain_slot tool (agent/tools.py, Step 5c)
 
 BUSINESS: one card, built once, so the Loan Tape and Ask the Tape explain a loan the
-  same way: its pool and coupons, each spec story with its rule and why it fits, and
-  the generic TBA slot; or the plain-English reason it is not slotted.
+  same way: its pool and coupons, the net-rate line that shows where the coupons come
+  from (Step 6d: note rate - SFEE - GFEE = net rate -> buy-up and buy-down coupons),
+  each spec story with its rule and why it fits, and the generic TBA slot; or the
+  plain-English reason it is not slotted.
 TECH: moved out of slotting_api.py in Step 5c, so the agent's tools can use it
   without importing the routes. Words come from content/slotting.json.
 """
@@ -15,6 +17,7 @@ TECH: moved out of slotting_api.py in Step 5c, so the agent's tools can use it
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import duckdb
@@ -46,6 +49,10 @@ class LoanSlots(BaseModel):
     BUSINESS: the loan's own facts, its pool and coupons (percent, as text, e.g.
       "2.5"), every story it fits with the rule and the reason, and the generic TBA
       slot that is always open; or, if it is not slotted, why.
+      Step 6d: down_coupon is the buy-up coupon and up_coupon the buy-down coupon,
+      both from net_rate (note rate - SFEE - GFEE, percent, e.g. "5.625");
+      excess_bps and shortfall_bps are the gaps to them in bps ("12.5", "37.5");
+      net_line is the one-line sum the hover card shows.
     """
     loan_id: str
     run_at: datetime
@@ -56,13 +63,18 @@ class LoanSlots(BaseModel):
     slot: str
     down_coupon: str | None = None
     up_coupon: str | None = None
+    net_rate: str | None = None
+    excess_bps: str | None = None
+    shortfall_bps: str | None = None
+    net_line: str | None = None
     stories: list[StoryFit] = []
     generic_tba: str | None = None
     generic_note: str | None = None
     not_slotted: NotSlotted | None = None
 
 
-CARD_FIELDS = ["seller", "state", "program", "product", "note_rate", "orig_upb", "fico", "dq_status"]
+CARD_FIELDS = ["seller", "state", "program", "product", "note_rate", "sfee_pct", "gfee_pct",
+               "orig_upb", "fico", "dq_status"]
 
 
 def fetch_slot_row(con: duckdb.DuckDBPyConnection, loan_id: str) -> dict[str, Any] | None:
@@ -87,8 +99,11 @@ def slot_card(row: dict[str, Any], rules: SlottingRules, words: dict[str, Any],
       rule and why it fits, and the generic TBA line; otherwise the reason. The Loan
       Tape's hover card and Ask the Tape's explain_slot tool both call this.
     TECH: row holds the slots-table fields (eligible, reason code, agency, term,
-      slot, coupons, stories as a list of names) plus CARD_FIELDS. Money and rates go
-      out as numbers (float); coupons as text, as stored.
+      slot, coupons, net_rate, excess_bps, shortfall_bps, stories as a list of
+      names) plus CARD_FIELDS. Money and rates go out as numbers (float); coupons,
+      net rate and bps as text. The net line shows the fees in bps without
+      trailing zeros: "Note 6.375 - SFEE 25 - GFEE 50 = net 5.625 -> buy-up 5.5
+      (+12.5 bps), buy-down 6.0 (-37.5 bps)".
     """
     loan = {c: (float(row[c]) if c in ("note_rate", "orig_upb") else row[c]) for c in CARD_FIELDS}
     base = dict(loan_id=row["loan_id"], run_at=run_at, slotted=row["eligible"], loan=loan,
@@ -96,11 +111,37 @@ def slot_card(row: dict[str, Any], rules: SlottingRules, words: dict[str, Any],
     if not row["eligible"]:
         return LoanSlots(**base, not_slotted=not_slotted(row, words))
     down, up = str(row["down_coupon"]), str(row["up_coupon"])
+    net, excess, shortfall = (plain(row[k]) for k in ("net_rate", "excess_bps", "shortfall_bps"))
     card = words["card"]
     return LoanSlots(**base, down_coupon=down, up_coupon=up,
+                     net_rate=f"{row['net_rate']:.3f}", excess_bps=excess, shortfall_bps=shortfall,
+                     net_line=card["net_rate"].format(
+                         note=f"{row['note_rate']:.3f}", sfee=plain(bps(row["sfee_pct"])),
+                         gfee=plain(bps(row["gfee_pct"])), net=net, down=down, up=up,
+                         excess=excess, shortfall=shortfall),
                      stories=story_fits(row, rules, words),
                      generic_tba=card["generic_tba"].format(agency=row["agency"], term=row["term"], down=down),
                      generic_note=card["generic_note"])
+
+
+def bps(pct: Any) -> Decimal:
+    """BUSINESS: a fee in percent as basis points: 0.25% -> 25 bps (1 bp = 0.01%).
+
+    TECH: through str() so a float 0.19 becomes exactly Decimal("0.19"), never
+      0.18999...; times 100 is then exact.
+    """
+    return Decimal(str(pct)) * 100
+
+
+def plain(value: Any) -> str:
+    """BUSINESS: a number as a trader writes it, no padding: 25.00 -> "25",
+      12.50 -> "12.5", 5.625 -> "5.625", 0 -> "0".
+
+    TECH: Decimal in, fixed-point text out (format "f" never gives "1E+1"), then
+      trailing zeros and a bare decimal point are dropped.
+    """
+    text = f"{Decimal(str(value)):f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def story_fits(row: dict[str, Any], rules: SlottingRules, words: dict[str, Any]) -> list[StoryFit]:

@@ -212,13 +212,17 @@ def test_explain_slot_before_slotting_says_so(make_service: Any) -> None:  # noq
 
 
 @pytest.mark.parametrize("loan_id, expect", [
-    ("LN78265415", ["UMBS 30Y 2.5 / 3.0", "down coupon 2.5, up coupon 3.0", "LLB 275K", "NY", "Low FICO",
-                    "orig_upb <= 275000", "Generic TBA · UMBS 30Y 2.5"]),
+    # BUSINESS: Step 6d: net 3.125 - 0.25 - 0.60 = 2.275, so 2.0 / 2.5 (was 2.5 / 3.0
+    #   under the one 0.50 strip), with the hover card's net-rate line.
+    ("LN78265415", ["UMBS 30Y 2.0 / 2.5", "down coupon 2.0, up coupon 2.5",
+                    "Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 -> buy-up 2.0 (+27.5 bps), buy-down 2.5 (-22.5 bps)",
+                    "LLB 275K", "NY", "Low FICO", "orig_upb <= 275000", "Generic TBA · UMBS 30Y 2.0"]),
     ("LN79962194", ["Not slotted (No TBA product)", "7/6 ARM has no fixed-rate TBA coupon"]),
 ])
 def test_explain_slot_gives_the_loan_tapes_card(make_service: Any, loan_id: str, expect: list[str]) -> None:  # noqa: F811
     """BUSINESS: the agent explains a loan exactly as the hover card does: the board's
-      loan at UMBS 2.5 / 3.0 with three stories, and the ARM that has no TBA coupon."""
+      loan at UMBS 2.0 / 2.5 with its net-rate line and three stories, and the ARM
+      that has no TBA coupon."""
     service = make_service(stages=True)
     service.tape.add_stage("slotting")
     out = service.tools.run(ToolCall("c1", "explain_slot", {"loan_id": loan_id}))

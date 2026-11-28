@@ -20,6 +20,7 @@ const COLUMNS: ColumnInfo[] = [
   { name: "loan_id", type: "VARCHAR", kind: "text", label: "Loan ID", default_visible: false },
   { name: "current_upb", type: "DECIMAL(14,2)", kind: "number", label: "Current UPB ($)", default_visible: false },
   { name: "note_rate", type: "DOUBLE", kind: "number", label: "Note Rate (%)", default_visible: false },
+  { name: "gfee_pct", type: "DOUBLE", kind: "number", label: "GFEE (bps)", default_visible: false },
   { name: "ltv", type: "DOUBLE", kind: "number", label: "LTV (%)", default_visible: false },
   { name: "orig_date", type: "DATE", kind: "date", label: "Origination Date", default_visible: false },
   { name: "mod_flag", type: "BOOLEAN", kind: "boolean", label: "Modified", default_visible: false },
@@ -35,6 +36,21 @@ function show(def: ColDef<LoanRow>, value: unknown): string {
   const fmt = def.valueFormatter as (p: ValueFormatterParams<LoanRow>) => string;
   return fmt({ value } as ValueFormatterParams<LoanRow>);
 }
+
+describe("fee columns in bps (Step 6d)", () => {
+  it("shows the GFEE in bps and filters in bps while the filter model stays in percent", () => {
+    // BUSINESS: the tape stores 0.50; the trader reads and types 50 (bps).
+    const gfee = byName("gfee_pct");
+    expect(show(gfee, 0.5)).toBe("50");
+    const params = gfee.filterParams as { numberParser: (t: string) => number | null; numberFormatter: (n: number) => string };
+    expect(params.numberParser("50")).toBe(0.5);
+    expect(params.numberFormatter(0.5)).toBe("50");
+  });
+
+  it("leaves every other number filter on its raw values", () => {
+    expect((byName("note_rate").filterParams as Record<string, unknown>).numberParser).toBeUndefined();
+  });
+});
 
 describe("buildColumnDefs", () => {
   it("keeps tape order and readable headers", () => {

@@ -8,7 +8,8 @@ Where it sits:
 BUSINESS:
     Before a desk can price a tape it has to slot it: for every loan, decide whether
     an agency pool will take it (UMBS or GNMA II), at which pass-through coupons (a
-    down and an up coupon from its note rate), and which spec stories it carries
+    buy-up and a buy-down coupon from its net rate: note rate minus its servicing
+    and guarantee fees, Step 6d), and which spec stories it carries
     (low loan balance, New York, Puerto Rico, low FICO). Loans that fail a check are
     "not slotted", with the reason. All rules are illustrative: the agency map,
     products, status and coupon rule are in config/slotting.toml, the stories in
@@ -17,7 +18,7 @@ BUSINESS:
 
 TECH:
     - One pass: a single CREATE TABLE ... AS SELECT (slots_sql) slots every loan into
-      a staging table. Every value from config (programs, statuses, the strip, story
+      a staging table. Every value from config (programs, statuses, the coupon step, story
       names) goes in as a named parameter ($p0, $p1, ...); the only SQL inlined is
       each spec story's validated rule (spec_stories.validate_where).
     - The run is a generator (SlottingRun.events): it yields one step event as each
@@ -28,9 +29,10 @@ TECH:
       reader sees the old result or the new one, never half of each. A run that is
       stopped early (the visitor closes the stream) drops its staging table and
       leaves the last result untouched.
-    - Coupons are exact: the note rate is turned into whole units of 0.0001% and
-      rounded down with integer arithmetic, because DuckDB divides DECIMALs as
-      binary floating point.
+    - Coupons are exact: the note rate and both fees are turned into whole units of
+      0.0001% and rounded down with integer arithmetic, because DuckDB divides
+      DECIMALs as binary floating point. Net rate, excess and shortfall come out
+      of the same integers, so excess + shortfall is always exactly one step.
 """
 
 from __future__ import annotations
@@ -59,8 +61,10 @@ GRID_COLUMNS = {"slot": "VARCHAR", "spec_stories": "VARCHAR"}
 
 # BUSINESS: why a loan is not slotted, in the order the checks run. The codes key the
 #   words in content/slotting.json "reasons".
-NO_AGENCY, NO_TBA_PRODUCT, NOT_CURRENT = "no_agency", "product", "status"
-REASONS = (NO_AGENCY, NO_TBA_PRODUCT, NOT_CURRENT)
+NO_AGENCY, NO_TBA_PRODUCT, NOT_CURRENT, NO_FEE = "no_agency", "product", "status", "fee"
+REASONS = (NO_AGENCY, NO_TBA_PRODUCT, NOT_CURRENT, NO_FEE)
+# BUSINESS: the tape's two fee columns (Step 6d), percent a year. Slotting needs both.
+FEE_COLUMNS = ("sfee_pct", "gfee_pct")
 # TECH: note rates and coupons are compared in whole units of 0.0001 percent.
 UNITS = 10_000
 TOP_KEYS = {"agencies", "products", "status", "coupons"}
@@ -77,7 +81,8 @@ class SlottingRules:
 
     BUSINESS: agencies maps program -> agency ("FHA" -> "GNMA II"); a program in
       no_agency has no pool. terms maps an eligible product -> its term label
-      ("30Y Fixed" -> "30Y"). min_strip and step are in percent.
+      ("30Y Fixed" -> "30Y"). step is the coupon step in percent; the fees that set
+      each loan's coupons come from the tape itself (Step 6d), not from here.
     TECH: Decimals, exact. programs and products are every name the tape can hold
       (the generator's config), in config order, used to order commentary.
       stories are spec_stories.toml's, tiers expanded, in config order.
@@ -86,7 +91,6 @@ class SlottingRules:
     no_agency: tuple[str, ...]
     terms: dict[str, str]
     eligible_status: str
-    min_strip: Decimal
     step: Decimal
     stories: tuple[Story, ...]
     programs: tuple[str, ...] = ()
@@ -170,11 +174,18 @@ def load_slotting_rules(columns: Sequence[str], programs: Sequence[str] = (),
     status = raw["status"].get("eligible")
     if not isinstance(status, str) or not status or set(raw["status"]) != {"eligible"}:
         raise ValueError("Slotting status: eligible must be one MBA status, e.g. \"Current\"")
-    if set(raw["coupons"]) != {"min_strip_pct", "coupon_step_pct"}:
-        raise ValueError("Slotting coupons: keys must be min_strip_pct and coupon_step_pct")
+    # BUSINESS: Step 6d replaced the one minimum strip with each loan's own fees; a
+    #   leftover min_strip_pct would look like a rule that is no longer applied.
+    if "min_strip_pct" in raw["coupons"]:
+        raise ValueError("Slotting coupons: min_strip_pct was removed in Step 6d; "
+                         "each loan's sfee_pct and gfee_pct set its coupons")
+    if set(raw["coupons"]) != {"coupon_step_pct"}:
+        raise ValueError("Slotting coupons: keys must be coupon_step_pct")
+    # TECH: the coupon rule reads both fee columns, so the tape must have them.
+    if columns and set(FEE_COLUMNS) - set(columns):
+        raise ValueError(f"Slotting: the tape has no {sorted(set(FEE_COLUMNS) - set(columns))} column")
     stories = tuple(load_spec_stories(columns, products or None, path=stories_path))
     return SlottingRules(agencies, no_agency, load_terms(raw["products"], products), status,
-                         percent(raw["coupons"], "min_strip_pct", False),
                          percent(raw["coupons"], "coupon_step_pct", True),
                          stories, tuple(programs), tuple(products))
 
@@ -279,6 +290,17 @@ def template_sql(template: str, fields: dict[str, str], p: Params) -> str:
     return f"concat({', '.join(parts)})"
 
 
+def units(column: str) -> str:
+    """SQL for a percent column in whole 0.0001% units, as BIGINT.
+
+    BUSINESS: 6.375% -> 63750; a 0.19% fee -> 1900. Coupons, fees and net rates
+      are then added and rounded as exact whole numbers.
+    TECH: ROUND first, because 0.19 x 10000 is 1899.9999... in binary floating
+      point. column is a fixed tape column name, never user input. NULL stays NULL.
+    """
+    return f"CAST(ROUND({column} * {UNITS}) AS BIGINT)"
+
+
 def slots_sql(rules: SlottingRules, words: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """The one pass: SELECT one slot row per loan from `loans`.
 
@@ -286,21 +308,28 @@ def slots_sql(rules: SlottingRules, words: dict[str, Any]) -> tuple[str, dict[st
       1. agency  = the agency its program goes into     (none -> no_agency)
       2. term    = the TBA term of its product           (none -> product)
       3. current = its MBA status is the eligible status (no   -> status)
-      If all pass, in percent:
-        down_coupon = FLOOR((note_rate - min_strip) / step) x step
-        up_coupon   = down_coupon + step
-      e.g. note 3.125, strip 0.50, step 0.5: 2.625 -> down 2.5, up 3.0.
+      4. fees    = sfee_pct and gfee_pct are both on the tape (missing -> fee)
+      If all pass, in percent (Step 6d):
+        net_rate      = note_rate - sfee_pct - gfee_pct
+        down_coupon   = FLOOR(net_rate / step) x step      the buy-up coupon
+        up_coupon     = down_coupon + step                 the buy-down coupon
+        excess_bps    = (net_rate - down_coupon) x 100     bps the seller can sell
+        shortfall_bps = (up_coupon - net_rate) x 100       bps the seller must buy
+      e.g. note 6.375, SFEE 0.25, GFEE 0.50, step 0.5: net 5.625 -> down 5.5
+      (excess 12.5 bps), up 6.0 (shortfall 37.5 bps). Net exactly on a coupon:
+      down = net, excess 0, shortfall one full step (50 bps).
     TECH: the rounding runs on whole 0.0001% units (BIGINT), with a floored modulo
       ((x % s) + s) % s so it rounds down even below zero, then is cast back to an
-      exact DECIMAL. Returns (sql, params); the grid text columns slot and
+      exact DECIMAL: net_rate DECIMAL(7,3) percent, excess and shortfall
+      DECIMAL(7,2) bps (one unit = 0.01 bps). All three are NULL for a loan that
+      is not slotted. Returns (sql, params); the grid text columns slot and
       spec_stories are built here too, from the words templates, so the grid can
       sort and filter them like any column.
     """
     p, scale = Params(), rules.coupon_scale
     labels = story_labels(rules, words)
     names, shown = story_lists(rules, labels, p)
-    note = f"CAST(ROUND(note_rate * {UNITS}) AS BIGINT)"
-    strip, step = p.add(int(rules.min_strip * UNITS)), p.add(int(rules.step * UNITS))
+    step = p.add(int(rules.step * UNITS))
     coupon = f"DECIMAL({scale + 4}, {scale})"
     shorts = " ".join(f"WHEN {p.add(code)} THEN {p.add(words['reasons'][code]['short'])}" for code in REASONS)
     slot_text = template_sql(words["slot"]["slotted"], {
@@ -308,19 +337,26 @@ def slots_sql(rules: SlottingRules, words: dict[str, Any]) -> tuple[str, dict[st
         "down": "CAST(down_coupon AS VARCHAR)", "up": "CAST(up_coupon AS VARCHAR)"}, p)
     sql = f"""
 WITH s0 AS (SELECT *, {agency_case(rules, p)} AS agency, {term_case(rules, p)} AS term,
-                  {note} - {strip} AS _x FROM loans),
+                  {units("note_rate")} - {units("sfee_pct")} - {units("gfee_pct")} AS _x FROM loans),
 s1 AS (SELECT *, CASE WHEN agency IS NULL THEN {p.add(NO_AGENCY)}
                       WHEN term IS NULL THEN {p.add(NO_TBA_PRODUCT)}
                       WHEN dq_status IS DISTINCT FROM {p.add(rules.eligible_status)} THEN {p.add(NOT_CURRENT)}
+                      WHEN sfee_pct IS NULL OR gfee_pct IS NULL THEN {p.add(NO_FEE)}
                  END AS reason FROM s0),
 s2 AS (SELECT *, reason IS NULL AS eligible,
               CASE WHEN reason IS NULL THEN _x - ((_x % {step}) + {step}) % {step} END AS _down FROM s1),
 s3 AS (SELECT *,
               CAST(CAST(_down AS DECIMAL(18,0)) * CAST(0.0001 AS DECIMAL(5,4)) AS {coupon}) AS down_coupon,
               CAST(CAST(_down + {step} AS DECIMAL(18,0)) * CAST(0.0001 AS DECIMAL(5,4)) AS {coupon}) AS up_coupon,
+              CASE WHEN reason IS NULL THEN
+                   CAST(CAST(_x AS DECIMAL(18,0)) * CAST(0.0001 AS DECIMAL(5,4)) AS DECIMAL(7,3)) END AS net_rate,
+              CAST(CAST(_x - _down AS DECIMAL(18,0)) * CAST(0.01 AS DECIMAL(3,2)) AS DECIMAL(7,2)) AS excess_bps,
+              CAST(CAST(_down + {step} - _x AS DECIMAL(18,0)) * CAST(0.01 AS DECIMAL(3,2)) AS DECIMAL(7,2))
+                   AS shortfall_bps,
               CASE WHEN reason IS NULL THEN {names} ELSE CAST([] AS VARCHAR[]) END AS stories,
               CASE WHEN reason IS NULL THEN {shown} END AS _shown FROM s2)
-SELECT loan_id, eligible, reason, agency, term, down_coupon, up_coupon, stories,
+SELECT loan_id, eligible, reason, agency, term, down_coupon, up_coupon,
+       net_rate, excess_bps, shortfall_bps, stories,
        CASE WHEN eligible THEN {slot_text} ELSE {p.add(words['slot']['not_slotted'])} END AS slot,
        CASE WHEN NOT eligible THEN CASE reason {shorts} END
             WHEN len(_shown) = 0 THEN {p.add(words['slot']['generic'])}
@@ -356,9 +392,9 @@ def and_list(items: Sequence[str]) -> str:
 class SlottingRun:
     """One slotting run over the store's `loans` table.
 
-    BUSINESS: the 13 steps a visitor watches on the default config: load, three
-      eligibility checks, count, coupons, one step per spec-story family, overlaps,
-      write. A new story family in spec_stories.toml adds one step by itself.
+    BUSINESS: the 14 steps a visitor watches on the default config: load, four
+      eligibility checks (the fee check from Step 6d), count, coupons, one step per
+      spec-story family, overlaps, write. A new story family in spec_stories.toml adds one step by itself.
     TECH: events() is a generator: each step runs its query, then yields its event.
       totals collects every count for the done event and GET /api/slotting/status.
       on_publish (main.py) switches the Loan Tape to the new columns inside the same
@@ -374,13 +410,13 @@ class SlottingRun:
         """The steps, in order: (kind, story family or None)."""
         stories = [("story", fam) for fam in self.rules.families()]
         return ([("load_tape", None), ("load_rules", None), ("agency", None), ("product", None),
-                 ("status", None), ("eligible", None), ("coupons", None)]
+                 ("status", None), ("fee", None), ("eligible", None), ("coupons", None)]
                 + stories + [("overlaps", None), ("write", None)])
 
     def events(self) -> Iterator[SlotEvent]:
         """Run every step, yielding a step event after each, then the done event.
 
-        TECH: percent = step / steps x 100, rounded (13 steps: 8, 15, 23, ... 100).
+        TECH: percent = step / steps x 100, rounded (14 steps: 7, 14, 21, ... 100).
           If the caller stops early (GeneratorExit), the finally drops the staging
           table and the last published result stays as it was.
         """
@@ -433,11 +469,17 @@ class SlottingRun:
         count, _ = self.reason_detail(cur, NOT_CURRENT, "dq_status", ())
         return {"count": count}
 
+    def step_fee(self, cur: duckdb.DuckDBPyConnection) -> dict[str, str]:
+        """BUSINESS: current agency loans in a TBA product with no servicing or
+          guarantee fee on the tape, so no net rate and no coupon (Step 6d)."""
+        count, _ = self.reason_detail(cur, NO_FEE, "program", self.rules.programs)
+        return {"count": count}
+
     def reason_detail(self, cur: duckdb.DuckDBPyConnection, reason: str, column: str,
                       order: Sequence[str]) -> tuple[str, list[str]]:
         """(count, distinct values of `column`) for the loans failing one check.
 
-        TECH: column is one of three constants above, never user input. Values are
+        TECH: column is one of the constants above, never user input. Values are
           put in `order` (config order), unknown ones last.
         """
         rows = cur.execute(f"SELECT l.{column}, COUNT(*) FROM {STAGING} s JOIN loans l USING (loan_id) "
@@ -458,7 +500,8 @@ class SlottingRun:
         return {"count": fmt(self.totals["slotted"]), "by_agency": ", ".join(parts)}
 
     def step_coupons(self, cur: duckdb.DuckDBPyConnection) -> dict[str, str]:
-        """BUSINESS: the range of down and up coupons the slotted loans make, in percent."""
+        """BUSINESS: the range of buy-up (down) and buy-down (up) coupons the slotted
+          loans make from their net rates, in percent."""
         row = cur.execute(f"SELECT MIN(down_coupon), MAX(down_coupon), MIN(up_coupon), MAX(up_coupon) "
                           f"FROM {STAGING} WHERE eligible").fetchone()
         keys = ("down_min", "down_max", "up_min", "up_max")
@@ -530,7 +573,7 @@ class SlottingRun:
 #   (agent/tape_db.AgentTape builds the copy; agent/stages.py says when).
 
 AGENT_FIXED = ["slot", "deliverable", "not_slotted_reason", "agency", "down_coupon", "up_coupon",
-               "spec_stories"]
+               "net_rate", "excess_bps", "shortfall_bps", "spec_stories"]
 
 
 def story_column(family: str) -> str:
@@ -577,6 +620,8 @@ def agent_columns_sql(rules: SlottingRules, words: dict[str, Any], p: Params) ->
       deliverable         TRUE when an agency pool takes the loan
       not_slotted_reason  the short reason ("Delinquent"), NULL when deliverable
       agency, slot, coupons, spec_stories  only when deliverable, else NULL
+      net_rate (percent), excess_bps, shortfall_bps (bps)  the Step 6d coupon
+                          arithmetic, only when deliverable
       <family>_tier       the cap of the lowest tier the loan fits, in dollars
       story_<family>      TRUE when the loan carries that story
     TECH: values come from the slots row the grid's one-pass SQL wrote (slots_sql);
@@ -590,6 +635,9 @@ def agent_columns_sql(rules: SlottingRules, words: dict[str, Any], p: Params) ->
         "CASE WHEN s.eligible THEN s.agency END AS agency",
         "s.down_coupon AS down_coupon",
         "s.up_coupon AS up_coupon",
+        "s.net_rate AS net_rate",
+        "s.excess_bps AS excess_bps",
+        "s.shortfall_bps AS shortfall_bps",
         "CASE WHEN s.eligible THEN s.spec_stories END AS spec_stories",
     ]
     fams = rules.families()

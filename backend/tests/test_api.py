@@ -226,6 +226,26 @@ def test_ltv_over_125_matches_direct_count(client: TestClient, duck: duckdb.Duck
     assert all(r["ltv"] > 125 for r in resp.json()["rows"])
 
 
+def test_fee_columns_are_on_the_tape_and_off_by_default(client: TestClient) -> None:
+    """BUSINESS: Step 6d's servicing and guarantee fees are tape columns the trader can
+      add from Columns; they are not in the opening view (labels say bps, the unit
+      the screen shows)."""
+    cols = {c["name"]: c for c in client.get("/api/loans/columns").json()}
+    for name, label in (("sfee_pct", "SFEE (bps)"), ("gfee_pct", "GFEE (bps)")):
+        assert cols[name]["kind"] == "number" and cols[name]["label"] == label
+        assert cols[name]["default_visible"] is False
+
+
+def test_gfee_filter_works_in_percent_and_finds_no_agency_blanks(client: TestClient,
+                                                                  duck: duckdb.DuckDBPyConnection) -> None:
+    """BUSINESS: "GFEE of 50 bps" is gfee_pct = 0.50 on the tape (the screen turns the
+      typed bps into percent); Jumbo and Non-QM loans have no GFEE, so they never match."""
+    resp = get_loans(client, filter={"gfee_pct": {"filterType": "number", "type": "equals", "filter": 0.5}})
+    assert resp.json()["total"] == count(duck, "gfee_pct = 0.5") > 0
+    low = get_loans(client, filter={"gfee_pct": {"filterType": "number", "type": "lessThan", "filter": 0.1}})
+    assert low.json()["total"] == count(duck, "gfee_pct < 0.1") == count(duck, "program IN ('FHA', 'VA', 'USDA')")
+
+
 def test_less_than_and_equals(client: TestClient, duck: duckdb.DuckDBPyConnection) -> None:
     """BUSINESS: "FICO under 680" and "exactly 360-month term" match the data."""
     lt = get_loans(client, filter={"fico": {"filterType": "number", "type": "lessThan",

@@ -275,6 +275,48 @@ servicers = ["Kestrelmoor Servicing", "Ashgrove Loan Servicing", "Fernhollow Ser
 servicing_retained_rate = 0.35
 
 # -----------------------------------------------------------------------------
+# Servicing fee (SFEE) and guarantee fee (GFEE), per loan, in percent of the
+# balance a year (0.25 = 25 bps), like note_rate. Step 6d.
+#   BUSINESS: both come out of the borrower's note rate before investors are
+#   paid. What is left is the NET RATE, and slotting picks the pool coupons from
+#   it (slotting.toml [coupons]):
+#     net rate = note rate - SFEE - GFEE
+#   The servicer keeps the SFEE for collecting payments; the agency keeps the
+#   GFEE for guaranteeing investors against borrower default.
+#   One table per agency in slotting.toml [agencies] (plus "none", the programs
+#   with no agency pool). The program -> agency map is NOT repeated here: the
+#   generator reads it from slotting.toml, so the two can never disagree.
+#   No random draw: the fees follow from the program and the seller, so adding
+#   them leaves every other column of the tape unchanged (a test checks this).
+# TECH: every table needs sfee_pct; UMBS sets GFEE per seller (every seller in
+#   [parties] sellers, no others), GNMA II one gfee_pct, "none" no GFEE at all
+#   (gfee_pct is null on the tape). Checked when the tape is generated.
+# -----------------------------------------------------------------------------
+[fees.UMBS]
+# BUSINESS: 25 bps minimum servicing on a fixed-rate UMBS loan (Fannie Mae
+#   Selling Guide, docs/public-sources.md).
+sfee_pct = 0.25
+# BUSINESS: the guarantee fee each seller has agreed with the agency. Real g-fees
+#   are negotiated by seller, so bigger sellers often pay less.
+#   ILLUSTRATIVE: these six values have no public source (docs/public-sources.md,
+#   "Rules without a recorded source"). Centred on 0.50, 17.5 bps wide; the odd
+#   steps (0.425, 0.475) put net rates between the eighths, so each seller splits
+#   its excess and shortfall differently.
+gfee_pct_by_seller = { "Tidewren Lending" = 0.425, "Quillbrook Home Lending" = 0.450, "Ninebark Home Finance" = 0.475, "Stonemere Mortgage" = 0.500, "Larkspur Hollow Mortgage" = 0.550, "Alder & Finch Mortgage" = 0.600 }
+
+[fees."GNMA II"]
+# BUSINESS: Ginnie Mae II minimum servicing, 19 bps (Ginnie Mae MBS Guide,
+#   chapter 24), and Ginnie Mae's guaranty fee, 6 bps (chapter 6). Illustrative
+#   use: one value for every FHA, VA and USDA loan.
+sfee_pct = 0.19
+gfee_pct = 0.06
+
+[fees.none]
+# BUSINESS: Jumbo and Non-QM loans have no agency, so no guarantee fee; they
+#   still pay a servicer. ILLUSTRATIVE: the 25 bps borrows the UMBS minimum.
+sfee_pct = 0.25
+
+# -----------------------------------------------------------------------------
 # Delinquency. A logistic score turns credit risk into a probability of being
 # delinquent; the intercept is solved so the tape averages target_rate.
 # Direction of each driver: Fannie Mae Single-Family Loan Performance Data and

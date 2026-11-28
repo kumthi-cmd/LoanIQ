@@ -1,5 +1,12 @@
 # Roadmap
-Current step: Step 6c done (2026-11-28): the Price Grid screen at `/prices`. It shows
+Current step: Step 6d done (2026-11-28): per-loan servicing and guarantee fees, and
+slotting's coupons from the net rate. Every loan on the tape carries `sfee_pct` and
+`gfee_pct` (UMBS GFEE by seller, illustrative; GNMA II from the Ginnie Mae MBS Guide),
+and slotting gives each loan a buy-up coupon (net rate rounded down) and a buy-down
+coupon (one step up), with the excess and shortfall in bps, in place of the single
+0.50 strip (docs/decisions.md, 2026-11-28). Next: Step 6e, the best execution engine
+(back end), then 6f best execution on the Loan Tape, then 6g its Ask the Tape stage.
+Step 6c (2026-11-28): the Price Grid screen at `/prices`. It shows
 the price file's product cards, TBA prices and drops, and spec pay-ups, built to the
 "6 · Price Grid" design. Step 6b (2026-11-27) added the SIFMA calendar and the rolling
 Current month: Current is each product's next SIFMA delivery month, rolling the day
@@ -7,8 +14,7 @@ after the 48-hour notification date, and every coupon carries its drop to the mo
 after. Step 6a (2026-11-27) built the price file: an illustrative model anchored to
 Treasury's daily par yield curve, TBA prices for six products at 25 coupons and spec
 pay-ups, at `GET /api/prices/grid` (`backend/app/pricing/`,
-`backend/app/config/pricing.toml`). Next: Step 6d, best execution on the Loan Tape and
-its Ask the Tape stage.
+`backend/app/config/pricing.toml`).
 Step 5 (5a engine, 5b Loan Tape action, 5c agent) is done.
 Hosting is done: LoanIQ is live at https://www.loaniqlabs.com, deployed from `main`
 after CI passes. Step 1 delivered: 1a synthetic loan tape generator, 1b loan API,
@@ -25,7 +31,7 @@ content/build-facts.json), 1g the Loan Tape layout at 1440 px (the 1d follow-ups
 | 1 Loan tape, fast grid, About page | Done | 10-11 | 11 |
 | 4 Ask the Tape agent | Done: 4a engine, 4b screen, 4c answer columns, 4d Agent mark, 4e live eval | 5-7 | 10.5 (4a: 3, 4b: 4, 4c: 1, 4d: 1.5, 4e: 1) |
 | 5 Slotting rules engine on the Loan Tape | Done: 5a engine, 5b Loan Tape action, 5c agent stages | 3-4 | 8 (5a: 3, 5b: 1, 5c: 4) |
-| 6 Price file and best execution on the Loan Tape | In progress: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen; 6d best execution to come | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in |
+| 6 Price file and best execution on the Loan Tape | In progress. Done: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen, 6d per-loan SFEE and GFEE, coupons from the net rate. Planned: 6e best execution engine (back end), 6f best execution on the Loan Tape, 6g best execution's Ask the Tape stage | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in; 6d: to fill in |
 | 2 Tape upload and parser | Not started | 3-4 | |
 | 3 Explorer | Not started | 2-3 | |
 | 7 Blotter and position monitor | Not started | 6-8 | |
@@ -103,8 +109,24 @@ From Step 5c (Ask the Tape's stages, 2026-11-25):
 - Results live in memory: a restart forgets slotting and the agent's stages until the
   desk reruns it. A simple Postgres comes with the paid Render plan, before Step 7.
 
+From Step 6d (per-loan fees and the net-rate coupons, 2026-11-28):
+- The "5 · Product Slotting" design board still shows the board's loan LN78265415 at
+  UMBS 2.5 / 3.0; under the net-rate rule it is 2.0 / 2.5 (net 2.275). Redraw the
+  board's card, or pick a board loan that did not move.
+- Best Execution (6e) prices the buy-up coupon plus the excess and the buy-down coupon
+  less the shortfall; it needs a buy-up and buy-down multiple per bp (to source).
+- GNMA II uses the UMBS buy-up / buy-down rule (known simplification). A Ginnie-only
+  rule would keep the note rate 25-75 bps above the coupon and price excess as
+  excess servicing.
+- A local `data/loan_tape.parquet` from before 6d stops the app ("the tape has no
+  ['gfee_pct', 'sfee_pct'] column"). Regenerate it with
+  `.venv\Scripts\python.exe -m app.loan_tape_gen` from backend\ (CI and the Docker
+  image always build a fresh tape).
+- The live eval of the 6d golden questions on Claude Haiku 5.5 is still to run (no API
+  key in the build session).
+
 From Step 6c (the Price Grid screen, 2026-11-28):
-- Best Execution (6d) can link each priced slot back to its cell on the Price Grid.
+- Best Execution (6e/6f) can link each priced slot back to its cell on the Price Grid.
 - The design canvas has a "6 · Price Grid" board now; the screen draws rates with three
   decimals where the board shows two (frontend rule).
 - Pay-ups are the same for UMBS and GNMA II for now (from 6a), so the six products'

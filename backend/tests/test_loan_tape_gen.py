@@ -12,12 +12,15 @@ TECH: pytest. A module-scoped fixture builds the default tape once (seed 42,
 from __future__ import annotations
 
 import copy
+import hashlib
+import io
 import time
 from decimal import Decimal, localcontext
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.csv as pa_csv
 import pyarrow.parquet as pq
 import pytest
 
@@ -171,6 +174,88 @@ def test_rejects_rate_row_without_12_months() -> None:
     cfg = copy.deepcopy(CFG)
     cfg["rates"]["base_rate_30y_by_month"]["2020"] = [3.0] * 11
     with pytest.raises(ValueError, match="12 monthly values"):
+        gen.generate_tape(cfg=cfg)
+
+
+# -----------------------------------------------------------------------------
+# Servicing and guarantee fees (Step 6d)
+# -----------------------------------------------------------------------------
+
+# TECH: SHA-256 of the 41 columns the tape had before Step 6d, written as CSV by
+#   pyarrow at the defaults (seed 42, 2,000 loans, as of 2026-11-01). Recorded from
+#   the Step 6c code on 2026-11-28, before the fee columns were added.
+PRE_FEE_COLUMNS_SHA256 = "9a29a632695f8b5b4823aca3f328e55165e76a1e1b65ca9543cbc80c6f38ba75"
+FEE_COLUMNS = ("sfee_pct", "gfee_pct")
+
+
+def test_adding_fees_leaves_every_other_column_unchanged(tape: pd.DataFrame) -> None:
+    """BUSINESS: Step 6d adds two columns and must not move any loan the desk has
+      already studied: every earlier column is byte for byte what it was at seed 42.
+    TECH: the fees make no random draw, so the seeded stream is not disturbed.
+      Arrow's select() keeps the old column order."""
+    old = [c for c in gen.COLUMNS if c not in FEE_COLUMNS]
+    assert len(old) == 41
+    buf = io.BytesIO()
+    pa_csv.write_csv(gen.to_arrow(tape).select(old), buf)
+    assert hashlib.sha256(buf.getvalue()).hexdigest() == PRE_FEE_COLUMNS_SHA256
+
+
+def test_fees_follow_agency_and_seller(tape: pd.DataFrame) -> None:
+    """BUSINESS: UMBS loans pay 25 bps servicing and their seller's guarantee fee;
+      GNMA II loans 19 bps servicing and Ginnie's 6 bps guaranty fee; Jumbo and
+      Non-QM 25 bps servicing and no guarantee fee (no agency).
+    TECH: expected values come from the config, so it stays their one home."""
+    fees, agency_of = CFG["fees"], gen.load_agency_map()
+    for row in tape[["program", "seller", "sfee_pct", "gfee_pct"]].itertuples():
+        agency = agency_of[row.program]
+        assert row.sfee_pct == fees[agency]["sfee_pct"]
+        if agency == "UMBS":
+            assert row.gfee_pct == fees["UMBS"]["gfee_pct_by_seller"][row.seller]
+        elif agency == "GNMA II":
+            assert row.gfee_pct == fees["GNMA II"]["gfee_pct"]
+        else:
+            assert pd.isna(row.gfee_pct)
+
+
+def test_fee_values_match_the_step_6d_decisions() -> None:
+    """BUSINESS: the sourced fees: 25 bps UMBS servicing (Fannie Mae Selling Guide),
+      19 bps GNMA II servicing (Ginnie MBS Guide ch. 24), 6 bps Ginnie guaranty fee
+      (ch. 6). A change to them should be a decision, not an accident."""
+    fees = CFG["fees"]
+    assert (fees["UMBS"]["sfee_pct"], fees["GNMA II"]["sfee_pct"], fees["GNMA II"]["gfee_pct"]) == (0.25, 0.19, 0.06)
+    assert "gfee_pct" not in fees["none"] and "gfee_pct_by_seller" not in fees["none"]
+
+
+def test_every_seller_has_a_umbs_gfee(tape: pd.DataFrame) -> None:
+    """BUSINESS: the guarantee fee varies by seller, so every seller shows up with
+      its own fee, and no UMBS loan is left without one."""
+    umbs = tape[tape["program"].isin(["Conventional", "High-Balance"])]
+    assert umbs["gfee_pct"].notna().all()
+    assert umbs.groupby("seller")["gfee_pct"].nunique().eq(1).all()
+    assert umbs["gfee_pct"].nunique() == len(CFG["parties"]["sellers"])
+
+
+def drop_seller(cfg: dict) -> None:
+    """Remove one seller from the UMBS GFEE list."""
+    cfg["fees"]["UMBS"]["gfee_pct_by_seller"].pop("Tidewren Lending")
+
+
+@pytest.mark.parametrize("edit, message", [
+    (lambda c: c["fees"].pop("GNMA II"), "one table per agency"),
+    (lambda c: c["fees"]["UMBS"].pop("sfee_pct"), "sfee_pct is required"),
+    (lambda c: c["fees"]["GNMA II"].update(gfee_pct=-0.06), "number >= 0"),
+    (lambda c: c["fees"]["GNMA II"].update(gfee_pct="0.06"), "number >= 0"),
+    (drop_seller, "exactly the sellers"),
+    (lambda c: c["fees"]["none"].update(gfee_pct=0.5), "set no guarantee fee"),
+    (lambda c: c["fees"]["GNMA II"].pop("gfee_pct"), "set one guarantee fee"),
+    (lambda c: c["programs"].update(RHS=c["programs"]["USDA"]), "does not list"),
+])
+def test_rejects_bad_fee_tables(edit, message: str) -> None:  # type: ignore[no-untyped-def]
+    """BUSINESS: a typo in [fees] must stop the generator, never leave a loan with
+      the wrong fee or none (which would leave it unslotted)."""
+    cfg = copy.deepcopy(CFG)
+    edit(cfg)
+    with pytest.raises(ValueError, match=message):
         gen.generate_tape(cfg=cfg)
 
 

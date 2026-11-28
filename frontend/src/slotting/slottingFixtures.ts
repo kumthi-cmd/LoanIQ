@@ -57,15 +57,19 @@ export function streamText(steps: StepEvent[] = STEPS, done: SlottingStatus = RU
 export const BOARD_CARD: LoanSlots = {
   loan_id: "LN78265415", run_at: RUN.run_at!, slotted: true,
   loan: { seller: "Alder & Finch Mortgage", state: "NY", program: "Conventional", product: "30Y Fixed",
-    note_rate: 3.125, orig_upb: 268800, fico: 674, dq_status: "Current" },
-  agency: "UMBS", term: "30Y", slot: "UMBS 30Y 2.5 / 3.0", down_coupon: "2.5", up_coupon: "3.0",
+    note_rate: 3.125, sfee_pct: 0.25, gfee_pct: 0.6, orig_upb: 268800, fico: 674, dq_status: "Current" },
+  // BUSINESS: Step 6d: net 3.125 - 0.25 - 0.60 = 2.275 -> buy-up 2.0, buy-down 2.5,
+  //   as GET /api/loans/LN78265415/slots returns on the seeded tape.
+  agency: "UMBS", term: "30Y", slot: "UMBS 30Y 2.0 / 2.5", down_coupon: "2.0", up_coupon: "2.5",
+  net_rate: "2.275", excess_bps: "27.5", shortfall_bps: "22.5",
+  net_line: "Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 -> buy-up 2.0 (+27.5 bps), buy-down 2.5 (-22.5 bps)",
   stories: [
     { name: "LLB_275K", label: "LLB 275K", rule: "orig_upb <= 275000",
       why: "Original balance $268,800 fits the $275K tier, the lowest it fits" },
     { name: "NY", label: "NY", rule: "state = 'NY'", why: "Property in New York" },
     { name: "LOW_FICO", label: "Low FICO", rule: "fico < 700", why: "FICO 674, below the Low FICO cut-off in the rule" },
   ],
-  generic_tba: "Generic TBA · UMBS 30Y 2.5", generic_note: "always open", not_slotted: null,
+  generic_tba: "Generic TBA · UMBS 30Y 2.0", generic_note: "always open", not_slotted: null,
 };
 
 export const ARM_CARD: LoanSlots = {

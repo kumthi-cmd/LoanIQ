@@ -1,6 +1,81 @@
 # Build log
 One entry per step, newest first. Copy the template for each new step.
 
+## Step 6d, per-loan servicing and guarantee fees, and coupons from the net rate (2026-11-28)
+- Built:
+  - Two new tape columns, `sfee_pct` and `gfee_pct` (percent, like the note rate),
+    set by agency in `loan_tape_gen.toml` `[fees]`: UMBS 25 bps servicing and a
+    guarantee fee per seller (0.425 to 0.600, illustrative), GNMA II 19 bps
+    servicing and Ginnie's 6 bps guaranty fee, Jumbo and Non-QM 25 bps servicing
+    and no guarantee fee.
+  - Slotting's new coupon rule, in place of the single 0.50 strip: net rate = note
+    rate - SFEE - GFEE; the buy-up coupon is the net rate rounded down to the half
+    point, and the buy-down coupon is one step up. Excess and shortfall are in bps.
+    A slottable loan missing a fee is not slotted: "No servicing or guarantee fee".
+  - The hover card's new line: "Note 3.125 - SFEE 25 - GFEE 60 = net 2.275 ->
+    buy-up 2.0 (+27.5 bps), buy-down 2.5 (-22.5 bps)". Ask the Tape's explain_slot
+    gives the same line.
+  - SFEE and GFEE on the Loan Tape in bps, off by default, with filters that take
+    bps. Ask the Tape sees the two fees plus net_rate, excess_bps and shortfall_bps.
+- Desk problem it solves: the coupons a loan can reach depend on what it really pays
+  out of its note rate, and that differs by agency and by seller. The desk now sees,
+  per loan, how much rate is left over at the lower coupon and how much is missing
+  at the higher one: the numbers best execution (6e) will price.
+- My key decisions:
+  - Per-loan fees on the tape. GFEE varies by seller, and one rule covers UMBS and
+    GNMA II.
+  - GNMA II using the UMBS buy-up / buy-down rule is recorded as a known
+    simplification (docs/decisions.md, 2026-11-28).
+  - Approved the six per-seller GFEEs as proposed.
+  - Chose no random draw for the fees (option a), so every earlier column of the
+    seeded tape stays the same.
+  - Named the rest of Step 6: 6e best execution engine, 6f on the Loan Tape, 6g its
+    Ask the Tape stage.
+- What Claude Code did:
+  - Planned the step, proposed the GFEE values, and flagged that the fees as
+    specified need no random draw.
+  - Hashed the 41 existing columns at seed 42 before changing anything. A test now
+    proves they are byte for byte the same.
+  - Kept the program -> agency map in `slotting.toml` only: the generator reads it
+    from there instead of repeating it.
+  - Built the net rate, excess and shortfall from the same whole units of 0.0001%,
+    so excess plus shortfall is always exactly 50 bps.
+  - Updated the docs, the glossary (SFEE, GFEE, Net rate, Buy-up coupon, Buy-down
+    coupon; Strip and Down and up coupon rewritten) and the two screen explanations.
+  - Caught on the way:
+    - The board's loan LN78265415 moves from UMBS 2.5 / 3.0 to 2.0 / 2.5 under the
+      new rule. Its tests now expect the new coupons, and the design board still
+      shows the old ones (roadmap follow-up).
+    - A local `data/loan_tape.parquet` built before this step now stops the app with
+      a plain message, so it was regenerated.
+    - An edit to `slotting.toml` first matched "[coupons]" in the header comment and
+      cut the file short. It was restored from git and redone before any test ran.
+- What I changed after review:
+- Tests and coverage: every layer passes through `test.ps1`.
+  - Back end: 731 tests (22 new), coverage 99.1%.
+    - Generator: the 41 earlier columns match their pre-6d hash at seed 42; fees by
+      agency and seller; the sourced values; every seller has its own UMBS GFEE;
+      eight bad `[fees]` tables refused.
+    - Slotting: hand-worked UMBS (6.375 / 25 / 50 -> 5.5 +12.5, 6.0 -37.5), a 0.425
+      seller, GNMA II (6.375 / 19 / 6 -> 6.0 +12.5, 6.5 -37.5), exactly on a coupon
+      for both agencies (0 excess, 50 shortfall); a missing SFEE or GFEE is not
+      slotted; delinquent comes before a missing fee; a Jumbo with no GFEE stays "No
+      agency pool"; a leftover `min_strip_pct` or a tape without fee columns stops
+      the app.
+    - Every one of the 2,000 loans is checked against an independent Decimal
+      reading, now including net rate, excess and shortfall.
+    - The slot card's line and the new run step (14 steps).
+    - API: the fee columns are off by default, and a GFEE filter in percent works.
+    - Two new golden questions on the Fake: the UMBS UPB-weighted net rate and the
+      loans with 0 excess. No existing golden answer moved.
+  - Front end: 284 tests (6 new): fees in bps, a typed bps filter read as percent,
+    the GFEE column's filter hooks, the card's net-rate line.
+  - End to end: 35 tests, unchanged in number. The hover test now checks Buy-up /
+    Buy-down and the net-rate line, and the run shows 14 commentary lines.
+  - Live eval on Claude Haiku 5.5: not run yet. No API key was set in the build
+    session (roadmap follow-up).
+- My take:
+
 ## Step 6c, the Price Grid screen (2026-11-28)
 - Built: the Price Grid at `/prices`, the desk's price file on screen
   (`frontend/src/screens/PriceGridScreen.tsx`, `components/pricing/`).
