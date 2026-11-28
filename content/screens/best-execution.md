@@ -22,11 +22,19 @@ belongs to the price file it came from: when a newer file arrives, it is marked 
 until the desk runs it again. Every multiple and price is illustrative.
 
 ## Technical
-Best Execution is a Loan Tape action, like Product Slotting; Step 6e builds the engine
-and its API, and Step 6f puts it on the Loan Tape. `POST /api/bestex/run` reads the
-published slots and today's price file once, prices every loan in one pass, and streams
-nine server-sent events with real counts, then a done event with the new status. The
-server never pauses; the screen will pace the commentary.
+Best Execution is a Loan Tape action, like Product Slotting: a sidebar button (disabled
+until the tape is slotted) and the panel's button open the run dialog from any screen.
+`POST /api/bestex/run` reads the published slots and today's price file once, prices
+every loan in one pass, and streams nine server-sent events with real counts, then a
+done event with the new status. The server never pauses; the dialog shows one line at
+a time. The dialog, its stream reader and its state are shared with Product Slotting's
+(`frontend/src/stageRun/`).
+
+When a run publishes, the server writes a `bestex` table and rebuilds the Loan Tape's
+view with three columns (Best Execution, AIP, Pickup ($)), which sort and filter in
+DuckDB like any other. A new slotting run rebuilds the view without them. Hovering or
+focusing a Best Execution cell fetches the loan's ranked options for its card, cached
+per run.
 
 The engine (`backend/app/bestex.py`) works in exact Decimal: the same tape and price
 file always give the same answer. AIPs stay exact; only display text (32nds) and dollars

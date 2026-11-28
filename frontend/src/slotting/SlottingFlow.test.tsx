@@ -97,7 +97,7 @@ describe("Product Slotting flow", () => {
   it("before a run: the sidebar and the panel say so, and the grid has no hover cards", async () => {
     renderApp();
     await waitFor(() => expect(sidebarAction()).toHaveTextContent("Not run on this tape"));
-    const panel = screen.getByRole("region", { name: "Slotting" });
+    const panel = screen.getByRole("region", { name: "Slotting & Best Execution" });
     expect(within(panel).getByRole("button", { name: "Run Product Slotting" })).toBeInTheDocument();
     expect(await screen.findByText("grid hover: off")).toBeInTheDocument();
   });
@@ -119,7 +119,7 @@ describe("Product Slotting flow", () => {
   it("shows the commentary one line at a time, then the totals, then updates the Loan Tape", async () => {
     renderApp();
     await screen.findByText("grid columns: loan_id");
-    fireEvent.click(within(screen.getByRole("region", { name: "Slotting" })).getByRole("button", { name: "Run Product Slotting" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Slotting & Best Execution" })).getByRole("button", { name: "Run Product Slotting" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Run slotting" }));
     await screen.findByRole("heading", { name: "Slotting the tape" });
@@ -148,7 +148,7 @@ describe("Product Slotting flow", () => {
     expect(columnFetches()).toBeGreaterThan(before);
     expect(screen.getByText("grid hover: on")).toBeInTheDocument();
     expect(sidebarAction()).toHaveTextContent(/Last run \d{1,2}:\d{2} (AM|PM)/);
-    expect(within(screen.getByRole("region", { name: "Slotting" })).getByText("LLB tiers")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Slotting & Best Execution" })).getByText("LLB tiers")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close message" }));
     expect(screen.queryByRole("status")).toBeNull();

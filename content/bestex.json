@@ -1,5 +1,18 @@
 {
-  "_about": "Visitor-facing words for best execution (Step 6e). The server fills every {placeholder} with real values from the run; no number is written here. steps: the running commentary, one entry per step in run order ('name' while the step runs, 'line' once it is done). executions: how a winning execution is named (TBA, or a spec story's label from content/slotting.json). sides: the two coupons. blocked: why a coupon is not priced for an agency. reasons: why a loan is not priced (slotting's own reasons come from content/slotting.json; no_price is best execution's own). The multiples live in backend/app/config/pricing.toml [bestex]; terms are defined in content/glossary.json. Everything is illustrative.",
+  "_about": "Visitor-facing words for best execution (Step 6e; the Loan Tape's words from Step 6f). The server fills every {placeholder} with real values from the run; no number is written here. labels: grid headers for the three columns best execution adds; terms: their glossary terms for the header tooltips; grid: the Best Execution cell's text. steps: the running commentary, one entry per step in run order ('name' while the step runs, 'line' once it is done). executions: how a winning execution is named (TBA, or a spec story's label from content/slotting.json). sides: the two coupons. blocked: why a coupon is not priced for an agency. reasons: why a loan is not priced (slotting's own reasons come from content/slotting.json; no_price is best execution's own). screen: read by the SPA only. The multiples live in backend/app/config/pricing.toml [bestex]; terms are defined in content/glossary.json. Everything is illustrative.",
+  "labels": {
+    "best_execution": "Best Execution",
+    "bestex_aip": "AIP",
+    "bestex_pickup_usd": "Pickup ($)"
+  },
+  "terms": {
+    "best_execution": "Best execution",
+    "bestex_aip": "All-in price (AIP)",
+    "bestex_pickup_usd": "Pickup"
+  },
+  "grid": {
+    "priced": "{product} {coupon} · {execution}"
+  },
   "steps": {
     "load_slots": {"name": "Loading the slotted tape", "line": "Loaded {loans} loans: {slotted} slotted to price, {not_slotted} not slotted and so not priced"},
     "load_prices": {"name": "Loading today's price file", "line": "Price file as of {as_of} ({source}, {status}): Current is {current}"},
@@ -47,5 +60,93 @@
     "failed": "Best Execution stopped before it finished. The last finished result is unchanged.",
     "not_slotted": "Run Product Slotting first: Best Execution prices each loan's slots.",
     "no_prices": "No price file today: {error}"
+  },
+  "screen": {
+    "_about": "Read by the SPA only (Step 6f): the sidebar action, the run dialog, the Best Execution part of the Loan Tape's panel, the notice after a run, the stale notice, the hover card and the Explain switch. Counts, prices and times are filled in by the screen from the API.",
+    "nav": {
+      "label": "Best Execution",
+      "needsSlotting": "Slot the tape first",
+      "notRun": "Not run on this tape",
+      "lastRun": "Last run {time}",
+      "stale": "Stale: run again",
+      "running": "Running…"
+    },
+    "dialog": {
+      "confirmTitle": "Run Best Execution?",
+      "confirmText": "Best Execution prices every slotted loan's options, its buy-up and buy-down coupons as TBA or in each spec pool it fits, and picks the highest all-in price. It adds three columns to the Loan Tape, Best Execution, AIP and Pickup ($), and changes no loan data.",
+      "rows": {"loans": "Loans", "prices": "Prices", "current": "Current", "multiples": "Multiples", "takes": "Takes"},
+      "loansValue": "{slotted} slotted loans to price; {notSlotted} not slotted show as Not priced",
+      "noPrices": "No price file today",
+      "multipleItem": "{agency} buy-up {up}x, buy-down {down}x",
+      "multipleUpOnly": "{agency} buy-up {up}x, no buy-down",
+      "multiplesFile": "pricing.toml",
+      "takesValue": "A few seconds",
+      "replaces": "This replaces the best execution from {time}.",
+      "cancel": "Cancel",
+      "run": "Run Best Execution",
+      "runningTitle": "Pricing the tape",
+      "doneTitle": "Loan Tape updated",
+      "progress": "Best Execution progress",
+      "stepLabel": "Step {step} of {steps} · {name}",
+      "allDone": "All {steps} steps done",
+      "commentary": "Running commentary",
+      "keepOpen": "You can keep this open. The Loan Tape changes only when the run finishes.",
+      "doneSummary": "{priced} of {loans} loans priced: {tba} TBA, {spec} in a spec pool; {buyDown} at the buy-down coupon.",
+      "donePickup": "Pickup over delivering everything TBA: ${pickup} ({bps} bps). Hover a Best Execution cell on the Loan Tape to see a loan's options.",
+      "opening": "Opening the Loan Tape…",
+      "goNow": "Go now",
+      "errorTitle": "Best Execution did not finish",
+      "close": "Close"
+    },
+    "panel": {
+      "title": "Best Execution",
+      "needsSlotting": "Run Product Slotting first; Best Execution prices its slots.",
+      "notRun": "Not run yet. Best Execution prices every slotted loan's options and picks the highest all-in price.",
+      "run": "Run Best Execution",
+      "pickup": "Pickup over TBA",
+      "pickupValue": "${usd} · {bps} bps",
+      "tba": "TBA",
+      "spec": "Spec pools",
+      "notPriced": "Not priced",
+      "pricedFrom": "{label} · Current {current}",
+      "stale": "Stale"
+    },
+    "toast": {
+      "title": "Loan Tape updated by Best Execution",
+      "text": "{priced} loans priced; pickup ${pickup} over TBA. Hover a Best Execution cell to see a loan's options.",
+      "close": "Close message"
+    },
+    "stale": {
+      "price_file": "Best Execution is stale: it was priced from the {asOf} price file, and today's file is newer.",
+      "slotting": "Product Slotting ran again, so Best Execution was cleared from the Loan Tape.",
+      "no_price_file": "There is no price file today, so this Best Execution cannot be checked against today's prices.",
+      "run": "Run Best Execution"
+    },
+    "card": {
+      "priced": "Priced",
+      "notPriced": "Not priced",
+      "stale": "Stale",
+      "options": "Options, best first · {n}",
+      "rank": "#",
+      "coupon": "Coupon",
+      "execution": "Execution",
+      "tba": "TBA",
+      "payup": "Pay-up",
+      "gap": "Gap",
+      "aip": "AIP",
+      "modelOnly": "model-only",
+      "pickup": "Pickup over the best TBA option: {p32}/32 · ${usd}",
+      "pickupNone": "TBA is the best execution: no pickup.",
+      "priceFile": "{label} · Current {month}",
+      "footnote": "AIP = TBA price + pay-up + the coupon gap's value, in points. One pay-up per option: pay-ups never stack.",
+      "loading": "Loading options…",
+      "failed": "Could not load this loan's options: {error}"
+    },
+    "grid": {
+      "hoverHint": "Hover over a loan ID for its slots, or a Best Execution cell for its options"
+    },
+    "explain": {
+      "bestex": "Best Execution"
+    }
   }
 }

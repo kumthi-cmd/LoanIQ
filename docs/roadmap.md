@@ -1,12 +1,17 @@
 # Roadmap
-Current step: Step 6e done (2026-11-28): the best execution engine (back end). Every
+Current step: Step 6f done (2026-11-28): Best Execution on the Loan Tape. A sidebar
+action (disabled until the tape is slotted) runs it in a dialog with paced commentary;
+the Loan Tape gains Best Execution, AIP (32nds) and Pickup ($) columns, a summary in
+the "Slotting & Best Execution" panel, a hover card with each loan's ranked options,
+and a stale notice (newer price file, or a new slotting, which clears the columns).
+docs/decisions.md, 2026-11-28. Next: Step 6g, best execution's Ask the Tape stage.
+Step 6e (2026-11-28): the best execution engine (back end). Every
 slotted loan's options ({buy-up, buy-down coupon} x {TBA, each spec story}) are priced
 from today's price file at the Current month, AIP = TBA price + pay-up + excess x the
 buy-up multiple (or - shortfall x the buy-down multiple), highest AIP wins; GNMA II is
 priced at the buy-up coupon only (Ginnie Mae MBS Guide ch. 24). Routes: POST
 /api/bestex/run, GET /api/bestex/status, GET /api/loans/{loan_id}/bestex
-(docs/domain/best-execution.md; docs/decisions.md, 2026-11-28). Next: Step 6f, best
-execution on the Loan Tape, then 6g its Ask the Tape stage.
+(docs/domain/best-execution.md; docs/decisions.md, 2026-11-28).
 Step 6d (2026-11-28): per-loan servicing and guarantee fees, and
 slotting's coupons from the net rate. Every loan on the tape carries `sfee_pct` and
 `gfee_pct` (UMBS GFEE by seller, illustrative; GNMA II from the Ginnie Mae MBS Guide),
@@ -38,7 +43,7 @@ content/build-facts.json), 1g the Loan Tape layout at 1440 px (the 1d follow-ups
 | 1 Loan tape, fast grid, About page | Done | 10-11 | 11 |
 | 4 Ask the Tape agent | Done: 4a engine, 4b screen, 4c answer columns, 4d Agent mark, 4e live eval | 5-7 | 10.5 (4a: 3, 4b: 4, 4c: 1, 4d: 1.5, 4e: 1) |
 | 5 Slotting rules engine on the Loan Tape | Done: 5a engine, 5b Loan Tape action, 5c agent stages | 3-4 | 8 (5a: 3, 5b: 1, 5c: 4) |
-| 6 Price file and best execution on the Loan Tape | In progress. Done: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen, 6d per-loan SFEE and GFEE, coupons from the net rate, 6e best execution engine (back end). Planned: 6f best execution on the Loan Tape, 6g best execution's Ask the Tape stage | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in; 6d: to fill in; 6e: to fill in |
+| 6 Price file and best execution on the Loan Tape | In progress. Done: 6a price file, 6b SIFMA calendar and drop (back end), 6c Price Grid screen, 6d per-loan SFEE and GFEE, coupons from the net rate, 6e best execution engine (back end), 6f best execution on the Loan Tape. Planned: 6g best execution's Ask the Tape stage | 5-7 | 6a: to fill in; 6b: to fill in; 6c: to fill in; 6d: to fill in; 6e: to fill in; 6f: to fill in |
 | 2 Tape upload and parser | Not started | 3-4 | |
 | 3 Explorer | Not started | 2-3 | |
 | 7 Blotter and position monitor | Not started | 6-8 | |
@@ -116,10 +121,18 @@ From Step 5c (Ask the Tape's stages, 2026-11-25):
 - Results live in memory: a restart forgets slotting and the agent's stages until the
   desk reruns it. A simple Postgres comes with the paid Render plan, before Step 7.
 
+From Step 6f (Best Execution on the Loan Tape, 2026-11-28):
+- 6g: best execution's Ask the Tape stage (still unbuilt): the agent's copy of the
+  tape does not have the three columns yet, and its scope strip still shows BestEx –.
+- The Pickup ($) column shows whole dollars, like the tape's other money columns; the
+  hover card and the panel give the same pickup.
+- The planned `/best-ex` route is gone from the sidebar (Best Execution is an action),
+  as `/slotting` never was a route.
+- There is still no design board for Best Execution; the screen follows Product
+  Slotting's board.
+
 From Step 6e (the best execution engine, 2026-11-28):
-- 6f: a Best Execution action on the Loan Tape (run dialog with the nine-step
-  commentary, a winner column, the loan's ranked options on hover, a stale notice),
-  built on the three routes and `content/screens/best-execution.md`.
+- Done (6f): the Best Execution action on the Loan Tape.
 - 6g: best execution's Ask the Tape stage (left unbuilt in 6e).
 - The 50,000-loan timing test runs at about 3.1 to 3.7 s against a 5,000 ms budget;
   watch it on CI. The next speed-up would be fewer Python objects per option.

@@ -495,7 +495,10 @@ export interface components {
          *     BUSINESS: stale is true when today's price file is not the one the result was
          *       priced from (stale_reason "price_file"), slotting has run again since
          *       ("slotting"), or there is no price file today to compare ("no_price_file").
-         *     TECH: run_at is UTC; price_file and totals are null until a run finishes.
+         *       today is the price file a run would use now, and multiples the agencies'
+         *       multiples in force, so the confirm dialog can say what will run (Step 6f).
+         *     TECH: run_at is UTC; price_file and totals are null until a run finishes; today
+         *       is null when there is no price file today.
          */
         BestexStatus: {
             /**
@@ -503,6 +506,11 @@ export interface components {
              * @default true
              */
             illustrative: boolean;
+            /**
+             * Multiples
+             * @default []
+             */
+            multiples: components["schemas"]["MultipleOut"][];
             price_file?: components["schemas"]["PriceFileRef"] | null;
             /** Run */
             run: boolean;
@@ -517,6 +525,7 @@ export interface components {
             stale: boolean;
             /** Stale Reason */
             stale_reason?: ("price_file" | "slotting" | "no_price_file") | null;
+            today?: components["schemas"]["PriceFileRef"] | null;
             totals?: components["schemas"]["BestexTotals"] | null;
         };
         /**
@@ -864,6 +873,21 @@ export interface components {
             sifma_class: string;
         };
         /**
+         * MultipleOut
+         * @description One agency's multiples, for the confirm dialog (Step 6f).
+         *
+         *     BUSINESS: points per 1.00% of coupon; buy_down is null where the agency allows no
+         *       buy-down (GNMA II). Illustrative, from pricing.toml [bestex].
+         */
+        MultipleOut: {
+            /** Agency */
+            agency: string;
+            /** Buy Down */
+            buy_down: string | null;
+            /** Buy Up */
+            buy_up: string;
+        };
+        /**
          * NotPricedOut
          * @description Why a loan is not priced. TECH: reason is the code; short for a grid, text for a card.
          */
@@ -994,11 +1018,12 @@ export interface components {
         };
         /**
          * PriceFileRef
-         * @description Which price file a result was priced from.
+         * @description Which price file a result was priced from (or today's).
          *
          *     BUSINESS: as_of is the Treasury curve's date, trade_date the New York date the
          *       Current months were picked for; label is the line price screens show
-         *       ("Illustrative, as of 2026-11-25").
+         *       ("Illustrative, as of 2026-11-25"); current says which SIFMA month Current is
+         *       ("Dec 2026 for every product", Step 6f).
          */
         PriceFileRef: {
             /**
@@ -1006,6 +1031,8 @@ export interface components {
              * Format: date
              */
             as_of: string;
+            /** Current */
+            current: string;
             /**
              * Curve Status
              * @enum {string}

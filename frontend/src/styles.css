@@ -651,6 +651,38 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .slot-why-not strong { color: var(--stop-text); }
 
+/* ---- Best Execution on the Loan Tape (Step 6f) ----
+ * BUSINESS: its summary under the Slotting bars (pickup in the accent colour, the
+ *   counts in a small grid), the stale warning in amber, the winner cell's hover
+ *   underline, and the hover card's ranked options table with the winner row in bold.
+ * TECH: colour only for meaning: accent = the gain (pickup, winner), amber = stale,
+ *   red = not allowed. Numbers in tabular numerals, right-aligned.
+ */
+.bestex-summary {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.bestex-pickup { display: flex; align-items: baseline; gap: 10px; }
+.bestex-pickup strong { margin-left: auto; color: var(--accent-soft); font-variant-numeric: tabular-nums; }
+.bestex-counts { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bestex-counts > div { padding: 5px 8px; border-radius: 6px; background: var(--panel-2); display: flex; flex-direction: column; gap: 2px; }
+.bestex-counts dt { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.bestex-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.bestex-stale-pill { margin-left: 8px; background: var(--warn-bg); color: var(--warn-text); }
+.slotting-notice.bestex-stale { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.slotting-notice.bestex-stale > svg { color: var(--warn-text); }
+.slotting-notice.bestex-stale .btn { margin-left: auto; }
+.nav-action-stale { color: var(--warn-text); }
+.bestex-hover { text-decoration: underline dotted; text-underline-offset: 3px; cursor: default; }
+.bestex-hover:not(.muted) { color: var(--accent-soft); }
+.bestex-options { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bestex-options th { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 500; text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.bestex-options td { padding: 4px 6px; border-bottom: 1px solid var(--row-line); }
+.bestex-options .num { text-align: right; }
+.bestex-options .tag { margin-left: 6px; }
+.bestex-winner td { font-weight: 600; color: var(--accent-soft); background: var(--accent-bg); }
+.bestex-blocked td { color: var(--stop-text); }
+
 /* ---- Ask the Tape: what the agent knows (Step 5c) ----
  * BUSINESS: "Knows: Tape ✓ · Slotting ✓ · BestEx –" under the title.
  * TECH: a wrapping row of small pills; known stages in the accent colour, the rest muted.

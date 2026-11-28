@@ -58,7 +58,7 @@ test("planned screens and features are shown but cannot be used", async ({ page 
   //   (.claude/rules/e2e.md). About and How it was built are live since Step 1f
   //   (showcase.spec.ts); Ask the Tape and the header's "Ask the tape" box since
   //   Step 4b (ask-the-tape.spec.ts).
-  for (const label of ["Tape Upload", "Explorer", "Best Execution", "Optimizer"]) {
+  for (const label of ["Tape Upload", "Explorer", "Optimizer"]) {
     const item = nav.getByRole("listitem").filter({ hasText: label });
     await expect(item).toHaveCount(1);
     await expect(item).toContainText("Planned");
@@ -70,6 +70,13 @@ test("planned screens and features are shown but cannot be used", async ({ page 
   const slotting = nav.getByRole("button", { name: /Product Slotting/ });
   await expect(slotting).toBeEnabled();
   await expect(slotting).not.toContainText("Planned");
+  // BUSINESS: since Step 6f Best Execution is an action too, not Planned. It prices
+  //   slots, so on this (unslotted) tape it is disabled and says to slot first
+  //   (e2e/tests/best-execution.spec.ts runs it after slotting).
+  const bestex = nav.getByRole("button", { name: /Best Execution/ });
+  await expect(bestex).not.toContainText("Planned");
+  await expect(bestex).toBeDisabled();
+  await expect(bestex).toContainText("Slot the tape first");
 });
 
 test("the panels and the tape line match the API", async ({ page, request }) => {

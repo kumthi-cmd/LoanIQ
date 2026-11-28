@@ -45,12 +45,13 @@ interface SlotCardProps {
  * Where the card goes, in CSS pixels.
  * TECH: right of the cell if it fits, else left of it; top aligned with the cell but
  *   moved up if it would run past the bottom (the card is about 420 px tall at most).
+ *   width is the card's (380 for this card; Step 6f's BestexCard passes its own).
  */
-export function cardPlacement(anchor: DOMRect, winW: number, winH: number) {
+export function cardPlacement(anchor: DOMRect, winW: number, winH: number, width: number = WIDTH) {
   const right = anchor.right + GAP;
-  const left = right + WIDTH <= winW - GAP ? right : Math.max(GAP, anchor.left - WIDTH - GAP);
+  const left = right + width <= winW - GAP ? right : Math.max(GAP, anchor.left - width - GAP);
   const top = Math.max(GAP, Math.min(anchor.top, winH - 420 - GAP));
-  return { left, top, width: WIDTH };
+  return { left, top, width };
 }
 
 /** "1 spec story", "3 spec stories", "no spec story". */

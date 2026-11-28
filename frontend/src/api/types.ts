@@ -66,6 +66,25 @@ export type LoanSlots = components["schemas"]["LoanSlots"];
 export type StoryFit = components["schemas"]["StoryFit"];
 
 // ---------------------------------------------------------------------------
+// Best Execution (Step 6e engine, Step 6f on the Loan Tape)
+// ---------------------------------------------------------------------------
+
+/**
+ * BUSINESS: has Best Execution run, from which price file, is it stale and why, its
+ *   totals; and what a run would use today (price file, multiples).
+ * TECH: GET /api/bestex/status. Decimals are strings ("162040.17").
+ */
+export type BestexStatus = components["schemas"]["BestexStatus"];
+/** BUSINESS: the counts and pickup a finished run reports. */
+export type BestexTotals = components["schemas"]["BestexTotals"];
+/** BUSINESS: which price file: curve date, trade date, label and Current month. */
+export type PriceFileRef = components["schemas"]["PriceFileRef"];
+/** BUSINESS: one loan's ranked options. TECH: GET /api/loans/{loan_id}/bestex. */
+export type LoanBestex = components["schemas"]["LoanBestex"];
+/** BUSINESS: one option with each part of its price. */
+export type BestexOption = components["schemas"]["OptionOut"];
+
+// ---------------------------------------------------------------------------
 // The price file (Steps 6a and 6b), shown by the Price Grid screen (Step 6c)
 // ---------------------------------------------------------------------------
 

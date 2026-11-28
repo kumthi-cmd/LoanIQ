@@ -7,8 +7,33 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  bpsToPercent, formatBoolean, formatDate, formatMillions, formatNumber, formatShare, numberFormatFor, percentToBpsText,
+  bpsToPercent, formatBoolean, formatDate, formatMillions, formatNumber, formatPrice32, formatShare, numberFormatFor,
+  percentToBpsText,
 } from "./columnFormats";
+
+// BUSINESS: TBA prices and all-in prices are quoted in 32nds (Step 6f, the AIP
+//   column and the Best Execution card): 101-23+ = 101 + 23.5/32 = 101.734375.
+describe("prices in 32nds (Step 6f)", () => {
+  it("writes whole points, two-digit 32nds and a + for half a 32nd", () => {
+    expect(formatPrice32(97.5)).toBe("97-16");
+    expect(formatPrice32(98.796875)).toBe("98-25+");
+    expect(formatPrice32(101.734375)).toBe("101-23+");
+    expect(formatPrice32(99.03125)).toBe("99-01");
+    expect(formatPrice32(100)).toBe("100-00");
+  });
+
+  it("rounds to the nearest 1/64 and leaves non-prices blank", () => {
+    expect(formatPrice32(96.628125)).toBe("96-20");
+    expect(formatPrice32(-1)).toBe("");
+    expect(formatPrice32(null)).toBe("");
+    expect(formatNumber(97.5, "price32")).toBe("97-16");
+  });
+
+  it("formats the Best Execution columns", () => {
+    expect(numberFormatFor("bestex_aip")).toBe("price32");
+    expect(numberFormatFor("bestex_pickup_usd")).toBe("money");
+  });
+});
 
 describe("formatNumber", () => {
   it("shows money with commas and no cents", () => {

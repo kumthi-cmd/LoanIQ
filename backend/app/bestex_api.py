@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -41,7 +41,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
 from app.agent.tools import LOAN_ID_PATTERN
-from app.bestex import CENT, NO_PRICE, TBA, BestexRun, Blocked, LoanResult, Option, PriceBook
+from app.bestex import (CENT, NO_PRICE, TBA, BestexRun, Blocked, LoanResult, Option, PriceBook, current_text,
+                        grid_frame, write_grid)
 from app.pricing.config import Execution
 from app.pricing.format32 import to_32nds
 from app.pricing.model import PriceFile
@@ -102,17 +103,30 @@ class BestexTotals(BaseModel):
 
 
 class PriceFileRef(BaseModel):
-    """Which price file a result was priced from.
+    """Which price file a result was priced from (or today's).
 
     BUSINESS: as_of is the Treasury curve's date, trade_date the New York date the
       Current months were picked for; label is the line price screens show
-      ("Illustrative, as of 2026-11-25").
+      ("Illustrative, as of 2026-11-25"); current says which SIFMA month Current is
+      ("Dec 2026 for every product", Step 6f).
     """
     as_of: date
     trade_date: date
     source: str
     curve_status: Literal["live", "cached", "fixture"]
     label: str
+    current: str
+
+
+class MultipleOut(BaseModel):
+    """One agency's multiples, for the confirm dialog (Step 6f).
+
+    BUSINESS: points per 1.00% of coupon; buy_down is null where the agency allows no
+      buy-down (GNMA II). Illustrative, from pricing.toml [bestex].
+    """
+    agency: str
+    buy_up: Decimal
+    buy_down: Decimal | None
 
 
 StaleReason = Literal["price_file", "slotting", "no_price_file"]
@@ -124,7 +138,10 @@ class BestexStatus(BaseModel):
     BUSINESS: stale is true when today's price file is not the one the result was
       priced from (stale_reason "price_file"), slotting has run again since
       ("slotting"), or there is no price file today to compare ("no_price_file").
-    TECH: run_at is UTC; price_file and totals are null until a run finishes.
+      today is the price file a run would use now, and multiples the agencies'
+      multiples in force, so the confirm dialog can say what will run (Step 6f).
+    TECH: run_at is UTC; price_file and totals are null until a run finishes; today
+      is null when there is no price file today.
     """
     run: bool
     running: bool
@@ -133,6 +150,8 @@ class BestexStatus(BaseModel):
     stale: bool = False
     stale_reason: StaleReason | None = None
     totals: BestexTotals | None = None
+    today: PriceFileRef | None = None
+    multiples: list[MultipleOut] = []
     illustrative: bool = True
 
 
@@ -236,7 +255,8 @@ class BestexService:
     TECH: built in main.py's lifespan as app.state.bestex. slotting is the
       slotting service (its run_at says whether and when slotting ran). labels maps
       story name -> display label ("LOW_FICO" -> "Low FICO"). price_label is
-      content/pricing.json "label".
+      content/pricing.json "label". on_publish is main's hook that adds the three
+      columns to the Loan Tape (Step 6f), called after they are written.
     """
     con: duckdb.DuckDBPyConnection
     source: PriceSource
@@ -246,6 +266,7 @@ class BestexService:
     slot_words: dict[str, Any]
     labels: dict[str, str]
     price_label: dict[str, str]
+    on_publish: Callable[[], None] = lambda: None
     lock: threading.Lock = field(default_factory=threading.Lock)
     published: Published | None = None
 
@@ -293,38 +314,66 @@ class BestexService:
 
     def publish(self, results: dict[str, LoanResult], totals: dict[str, Any], book: PriceBook,
                 slotting_run_at: datetime | None) -> None:
-        """BUSINESS: the new result is live. TECH: one assignment."""
-        self.published = Published(datetime.now(UTC), slotting_run_at, book, results, dict(totals))
+        """BUSINESS: the new result is live, and the Loan Tape shows its three columns.
 
-    def stale(self, pub: Published) -> StaleReason | None:
-        """BUSINESS: why the result no longer matches today's inputs, or None if it does.
-
-        TECH: fetching today's file may wait on Treasury once a New York day (the
-          curve cache), as the price grid does.
+        TECH: the grid is written first (one DuckDB transaction), then the result is
+          swapped in with one assignment, then main's hook switches the Loan Tape's
+          column list. If slotting ran again while this run was pricing, the result
+          is kept (it will read as stale) but the grid is not touched, so the Loan
+          Tape never shows prices for a slotting they did not come from.
         """
+        current_slotting = slotting_run_at == self.slotting.run_at
+        if current_slotting:
+            slot_short = {code: r["short"] for code, r in self.slot_words["reasons"].items()}
+            write_grid(self.con, grid_frame(list(results.values()), self.words, self.labels, slot_short))
+        self.published = Published(datetime.now(UTC), slotting_run_at, book, results, dict(totals))
+        if current_slotting:
+            self.on_publish()
+
+    def today(self) -> PriceFile | None:
+        """Today's price file, or None if there is none.
+
+        TECH: fetching it may wait on Treasury once a New York day (the curve
+          cache), as the price grid does.
+        """
+        try:
+            return self.price_file()
+        except PriceSourceNotConfigured:
+            return None
+
+    def stale(self, pub: Published, today: PriceFile | None) -> StaleReason | None:
+        """BUSINESS: why the result no longer matches today's inputs, or None if it does."""
         if self.slotting.run_at != pub.slotting_run_at:
             return "slotting"
-        try:
-            today = self.price_file()
-        except PriceSourceNotConfigured:
+        if today is None:
             return "no_price_file"
         return None if file_key(today) == file_key(pub.book.file) else "price_file"
 
     def file_ref(self, pf: PriceFile) -> PriceFileRef:
-        """The price file's identity and label for the API."""
+        """The price file's identity, label and Current month for the API."""
         return PriceFileRef(as_of=pf.as_of, trade_date=pf.trade_date, source=pf.source,
                             curve_status=pf.curve_status,
-                            label=self.price_label[pf.curve_status].format(as_of=pf.as_of.isoformat()))
+                            label=self.price_label[pf.curve_status].format(as_of=pf.as_of.isoformat()),
+                            current=current_text(pf, self.words))
+
+    def multiples(self) -> list[MultipleOut]:
+        """BUSINESS: each agency's multiples in force, in slotting's agency order."""
+        return [MultipleOut(agency=a, buy_up=e.buy_up_multiple, buy_down=e.buy_down_multiple)
+                for a, e in self.executions.items()]
 
     def status(self) -> BestexStatus:
-        """BUSINESS: has best execution run, from which price file, is it stale, the totals."""
+        """BUSINESS: has best execution run, from which price file, is it stale, the
+        totals; and what a run would use today."""
+        today = self.today()
+        base = dict(running=self.lock.locked(), today=self.file_ref(today) if today else None,
+                    multiples=self.multiples())
         pub = self.published
         if pub is None:
-            return BestexStatus(run=False, running=self.lock.locked())
-        reason = self.stale(pub)
-        return BestexStatus(run=True, running=self.lock.locked(), run_at=pub.run_at,
-                            price_file=self.file_ref(pub.book.file), stale=reason is not None,
-                            stale_reason=reason, totals=BestexTotals(**pub.totals))
+            return BestexStatus(run=False, **base)
+        reason = self.stale(pub, today)
+        return BestexStatus(run=True, run_at=pub.run_at, price_file=self.file_ref(pub.book.file),
+                            stale=reason is not None, stale_reason=reason, totals=BestexTotals(**pub.totals),
+                            **base)
 
     def loan(self, pub: Published, loan_id: str) -> LoanBestex | None:
         """One loan's detail, or None for an id not on the tape."""
@@ -333,7 +382,7 @@ class BestexService:
             return None
         row = pub.book.rows.get((result.agency or "", result.term or ""))
         base = dict(loan_id=loan_id, run_at=pub.run_at, price_file=self.file_ref(pub.book.file),
-                    stale=self.stale(pub) is not None, priced=result.priced, agency=result.agency,
+                    stale=self.stale(pub, self.today()) is not None, priced=result.priced, agency=result.agency,
                     term=result.term, product=result.product, current_upb=result.current_upb,
                     current_month=row.roll.current.label if row else None,
                     blocked=[self.blocked_out(b, result) for b in result.blocked])

@@ -49,10 +49,12 @@ from typing import Any
 
 import duckdb
 
+import pandas as pd
+
 from app.pricing.config import Execution
 from app.pricing.model import PriceCell, PriceFile, ProductPrices
+from app.slotting import GRID_VIEW, SLOTS, and_list, fmt
 from app.slotting import REASONS as SLOT_REASONS
-from app.slotting import SLOTS, and_list, fmt
 
 # BUSINESS: the generic execution, the two coupons, the month best execution prices.
 TBA, BUY_UP, BUY_DOWN, CURRENT = "TBA", "buy_up", "buy_down", "Current"
@@ -62,6 +64,13 @@ NOT_PRICED_REASONS = (*SLOT_REASONS, NO_PRICE)
 # BUSINESS: why a coupon is listed but not priced (GNMA II's buy-down).
 BUY_DOWN_NOT_ALLOWED = "buy_down_not_allowed"
 CENT, BP = Decimal("0.01"), Decimal("0.01")
+# BUSINESS: the three columns the Loan Tape gains once best execution has run (Step
+#   6f): the winner in words, its all-in price (points; the grid shows 32nds) and the
+#   pickup over the best TBA option (dollars). TECH: LoanIQ's own table name, and the
+#   columns with their DuckDB types, as slotting.GRID_COLUMNS does for Slot.
+BESTEX_TABLE = "bestex"
+BESTEX_GRID_COLUMNS = {"best_execution": "VARCHAR", "bestex_aip": "DECIMAL(12,6)",
+                       "bestex_pickup_usd": "DECIMAL(14,2)"}
 
 
 # =============================================================================
@@ -392,6 +401,90 @@ def summarize(results: Sequence[LoanResult], book: PriceBook) -> dict[str, Any]:
 
 
 # =============================================================================
+# The Loan Tape's three columns (Step 6f)
+# =============================================================================
+
+def current_text(pf: PriceFile, words: dict[str, Any]) -> str:
+    """Which SIFMA month Current is, for every product, in one phrase.
+
+    BUSINESS: "Dec 2026 for every product", or "Dec 2026 for UMBS 30, ...; Jan 2027
+      for ..." when the classes have rolled on different days. The run's commentary
+      and the confirm dialog both say it.
+    TECH: products grouped by their Current label, in price-file order.
+    """
+    months: dict[str, list[str]] = {}
+    for row in pf.products:
+        months.setdefault(row.roll.current.label, []).append(row.product.name)
+    if len(months) == 1:
+        return words["current"]["one"].format(label=next(iter(months)))
+    return "; ".join(words["current"]["item"].format(label=k, products=", ".join(v)) for k, v in months.items())
+
+
+def grid_text(r: LoanResult, words: dict[str, Any], labels: dict[str, str], slot_short: dict[str, str]) -> str:
+    """The Best Execution cell's words for one loan.
+
+    BUSINESS: "UMBS 30 6.0 · LLB 200K" (product, winning coupon, execution), or
+      "Not priced: Delinquent" with slotting's own short reason, or "Not priced: No
+      price". labels: story name -> its display label ("LLB_200K" -> "LLB 200K").
+    """
+    g = words["grid"]
+    if r.priced:
+        w = r.winner
+        execution = words["executions"][TBA] if w.execution == TBA else labels.get(w.execution, w.execution)
+        return g["priced"].format(product=r.product, coupon=w.coupon, execution=execution)
+    short = words["reasons"][NO_PRICE]["short"] if r.reason == NO_PRICE else slot_short.get(r.reason or "", r.reason)
+    return words["reasons"]["not_slotted"].format(short=short)
+
+
+def grid_frame(results: Sequence[LoanResult], words: dict[str, Any], labels: dict[str, str],
+               slot_short: dict[str, str]) -> pd.DataFrame:
+    """One row per loan for the `bestex` table: loan_id, the cell's words, AIP, pickup.
+
+    TECH: AIP (points) and pickup (dollars, rounded to cents) go in as TEXT and are
+      cast to exact DECIMALs inside DuckDB (write_grid), so no value passes through
+      a float. Not-priced loans have no AIP or pickup (NULL).
+    """
+    return pd.DataFrame({
+        "loan_id": [r.loan_id for r in results],
+        "best_execution": [grid_text(r, words, labels, slot_short) for r in results],
+        "aip": [str(r.winner.aip) if r.priced else None for r in results],
+        "pickup": [str(r.pickup_usd.quantize(CENT, ROUND_HALF_UP)) if r.priced else None for r in results],
+    })
+
+
+def write_grid(con: duckdb.DuckDBPyConnection, frame: pd.DataFrame) -> None:
+    """Publish the three columns: the `bestex` table and the Loan Tape's view with them.
+
+    BUSINESS: the Loan Tape then shows Best Execution, AIP and Pickup ($) beside Slot
+      and Spec Stories, sortable and filterable like any column.
+    TECH: con.register makes the pandas DataFrame readable as a table for one
+      statement (DuckDB scans it in place). One transaction swaps the table and
+      rebuilds `loans_slotted`, so a grid request sees the old columns or the new
+      ones, never half. The next slotting run rebuilds the view without them
+      (slotting.step_write), which is how a new slotting clears best execution from
+      the grid.
+    """
+    cur = con.cursor()
+    cur.register("bestex_rows", frame)
+    cur.execute("BEGIN TRANSACTION")
+    try:
+        cur.execute(f"CREATE OR REPLACE TABLE {BESTEX_TABLE} AS SELECT loan_id, best_execution, "
+                    f"CAST(aip AS {BESTEX_GRID_COLUMNS['bestex_aip']}) AS bestex_aip, "
+                    f"CAST(pickup AS {BESTEX_GRID_COLUMNS['bestex_pickup_usd']}) AS bestex_pickup_usd "
+                    f"FROM bestex_rows")
+        cur.execute(f"CREATE OR REPLACE VIEW {GRID_VIEW} AS SELECT l.*, s.slot, s.spec_stories, "
+                    f"b.best_execution, b.bestex_aip, b.bestex_pickup_usd FROM loans l "
+                    f"LEFT JOIN {SLOTS} s USING (loan_id) LEFT JOIN {BESTEX_TABLE} b USING (loan_id)")
+        cur.execute("COMMIT")
+    except duckdb.Error:
+        cur.execute("ROLLBACK")
+        raise
+    finally:
+        cur.unregister("bestex_rows")
+        cur.close()
+
+
+# =============================================================================
 # The run: one pass, then a step event per stage, then publish
 # =============================================================================
 
@@ -469,17 +562,12 @@ class BestexRun:
     def step_load_prices(self, _cur: duckdb.DuckDBPyConnection) -> dict[str, str]:
         """BUSINESS: today's price file, its curve date, and which month Current is.
 
-        TECH: products grouped by their Current label ("Dec 2026 for every product").
+        TECH: the month phrase comes from current_text, shared with the confirm dialog.
         """
         self.book = PriceBook.from_file(self.price_file())
-        pf, w = self.book.file, self.words["current"]
-        months: dict[str, list[str]] = {}
-        for row in pf.products:
-            months.setdefault(row.roll.current.label, []).append(row.product.name)
-        current = (w["one"].format(label=next(iter(months))) if len(months) == 1 else
-                   "; ".join(w["item"].format(label=k, products=", ".join(v)) for k, v in months.items()))
+        pf = self.book.file
         return {"as_of": pf.as_of.isoformat(), "source": pf.source,
-                "status": self.words["curve_status"][pf.curve_status], "current": current}
+                "status": self.words["curve_status"][pf.curve_status], "current": current_text(pf, self.words)}
 
     def step_options(self, _cur: duckdb.DuckDBPyConnection) -> dict[str, str]:
         """The one pass: every loan priced and ranked; then the option counts."""

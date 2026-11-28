@@ -52,3 +52,16 @@ export const DEFAULT_COLUMN_WIDTHS: Readonly<Record<string, number>> = {
 export const SLOT_COLUMN_WIDTHS: Readonly<Record<string, number>> = {
   slot: 160, spec_stories: 210,
 };
+
+/**
+ * Starting width of the three columns Best Execution adds (Step 6f), in CSS pixels.
+ * BUSINESS: wide enough for "GNMA II 30 6.5 · Low FICO" and "Not priced: No agency
+ *   pool"; AIP in 32nds ("101-23+") and a five-figure pickup are short. They follow
+ *   Slot and Spec Stories, so they scroll sideways at 1440 px like those do.
+ *   ILLUSTRATIVE display choices.
+ * TECH: applied with the two maps above in buildColumnDefs; together all three maps'
+ *   keys are exactly api.toml's default_visible names (loanColumns.test.ts).
+ */
+export const BESTEX_COLUMN_WIDTHS: Readonly<Record<string, number>> = {
+  best_execution: 210, bestex_aip: 84, bestex_pickup_usd: 100,
+};

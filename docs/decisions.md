@@ -1,6 +1,38 @@
 # Decisions
 One entry per design decision, newest first.
 
+## 2026-11-28: Best Execution on the Loan Tape: an action, three columns, one panel
+Decision (Step 6f): Best Execution is a Loan Tape action like Product Slotting, not a
+screen. The sidebar's "6 Best Execution" is a button that opens a run dialog (confirm,
+paced commentary, done) from any screen; it is disabled, saying "Slot the tape first",
+until Product Slotting has run.
+- Three columns join the Loan Tape after a run, shown by default (`api.toml`
+  `[columns]`): **Best Execution** (the winner in words: "UMBS 30 6.0 · LLB 200K", or
+  "Not priced: Delinquent" in slotting's own words), **AIP** (the winning all-in price,
+  shown in 32nds) and **Pickup ($)** (over the best TBA option). The server writes a
+  `bestex` table and rebuilds the `loans_slotted` view with them, so they sort and
+  filter in DuckDB like any column.
+- A new slotting run removes the three columns (its view has only the slot columns)
+  and the status says stale ("slotting") until Best Execution runs again. A newer price
+  file keeps the columns, marked stale ("price_file"). If slotting ran while a Best
+  Execution run was pricing, the result is kept but the grid is not touched.
+- The summary sits under the Slotting bars in one panel, renamed "Slotting & Best
+  Execution" (option a), so the Loan Tape keeps three panels.
+- Hovering or focusing a Best Execution cell opens a card with the loan's ranked
+  options (each part of the price), the GNMA II coupon not allowed, and the pickup.
+- The run dialog's reducer, stream reader, modal frame and progress block moved to
+  shared code (`frontend/src/stageRun/`, `RunDialogFrame`, `RunProgress`,
+  `DialogFacts`), used by both stages; slotting's behaviour and tests are unchanged
+  apart from the panel's new name.
+Why: the desk prices the same tape it slotted, so the result belongs beside the slot
+columns; one panel keeps the board's three-panel layout; clearing on a new slotting
+means the grid never shows prices for a slotting they did not come from.
+Alternatives considered: a separate Best Execution screen (the planned `/best-ex`
+route; the result is about the tape's loans, so it would repeat the grid), a strip
+above the grid (option b), or only the notice and sidebar (option c); keeping the
+columns marked stale after a new slotting (simpler, but they would describe slots that
+no longer exist).
+
 ## 2026-11-28: Best execution: every coupon x execution, highest AIP, GNMA II buy-up only
 Decision (Step 6e): best execution prices each slotted loan's options,
 {buy-up coupon, buy-down coupon} x {TBA, each spec story it fits}, from today's price

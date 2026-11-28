@@ -41,11 +41,15 @@ export default defineConfig({
   // TECH: Product Slotting (Step 5b) changes the shared server's tape for every test
   //   after it (two new columns, a shared result). So its spec is a project of its
   //   own that depends on the main one: Playwright runs it only after every other
-  //   test has finished, on the same server.
+  //   test has finished, on the same server. Best Execution (Step 6f) needs a slotted
+  //   tape and adds three more columns, so its spec is a third project that runs
+  //   after slotting's.
   projects: [
-    { name: "chromium", testIgnore: /product-slotting\.spec\.ts/,
+    { name: "chromium", testIgnore: /(product-slotting|best-execution)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 900 } } },
     { name: "slotting", testMatch: /product-slotting\.spec\.ts/, dependencies: ["chromium"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 900 } } },
+    { name: "bestex", testMatch: /best-execution\.spec\.ts/, dependencies: ["slotting"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 900 } } },
   ],
   webServer: {

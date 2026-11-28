@@ -26,7 +26,7 @@ no buy-down, so Best Execution prices them at the buy-up coupon only.
 
 ## Technical
 Product Slotting is an action on the Loan Tape, not a screen of its own. The sidebar
-button and the Slotting panel open the run dialog. `POST /api/slotting/run` slots the
+button and the Slotting & Best Execution panel open the run dialog. `POST /api/slotting/run` slots the
 whole tape in one DuckDB pass, then streams one server-sent event per step with real counts
 and a done event with the totals. The server never pauses; the dialog shows one line at a
 time so a visitor can read it.

@@ -95,12 +95,20 @@
         "type": "object"
       },
       "BestexStatus": {
-        "description": "GET /api/bestex/status.\n\nBUSINESS: stale is true when today's price file is not the one the result was\n  priced from (stale_reason \"price_file\"), slotting has run again since\n  (\"slotting\"), or there is no price file today to compare (\"no_price_file\").\nTECH: run_at is UTC; price_file and totals are null until a run finishes.",
+        "description": "GET /api/bestex/status.\n\nBUSINESS: stale is true when today's price file is not the one the result was\n  priced from (stale_reason \"price_file\"), slotting has run again since\n  (\"slotting\"), or there is no price file today to compare (\"no_price_file\").\n  today is the price file a run would use now, and multiples the agencies'\n  multiples in force, so the confirm dialog can say what will run (Step 6f).\nTECH: run_at is UTC; price_file and totals are null until a run finishes; today\n  is null when there is no price file today.",
         "properties": {
           "illustrative": {
             "default": true,
             "title": "Illustrative",
             "type": "boolean"
+          },
+          "multiples": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MultipleOut"
+            },
+            "title": "Multiples",
+            "type": "array"
           },
           "price_file": {
             "anyOf": [
@@ -152,6 +160,16 @@
               }
             ],
             "title": "Stale Reason"
+          },
+          "today": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceFileRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "totals": {
             "anyOf": [
@@ -880,6 +898,37 @@
         "title": "MonthPrices",
         "type": "object"
       },
+      "MultipleOut": {
+        "description": "One agency's multiples, for the confirm dialog (Step 6f).\n\nBUSINESS: points per 1.00% of coupon; buy_down is null where the agency allows no\n  buy-down (GNMA II). Illustrative, from pricing.toml [bestex].",
+        "properties": {
+          "agency": {
+            "title": "Agency",
+            "type": "string"
+          },
+          "buy_down": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Down"
+          },
+          "buy_up": {
+            "title": "Buy Up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agency",
+          "buy_up",
+          "buy_down"
+        ],
+        "title": "MultipleOut",
+        "type": "object"
+      },
       "NotPricedOut": {
         "description": "Why a loan is not priced. TECH: reason is the code; short for a grid, text for a card.",
         "properties": {
@@ -1143,11 +1192,15 @@
         "type": "object"
       },
       "PriceFileRef": {
-        "description": "Which price file a result was priced from.\n\nBUSINESS: as_of is the Treasury curve's date, trade_date the New York date the\n  Current months were picked for; label is the line price screens show\n  (\"Illustrative, as of 2026-11-25\").",
+        "description": "Which price file a result was priced from (or today's).\n\nBUSINESS: as_of is the Treasury curve's date, trade_date the New York date the\n  Current months were picked for; label is the line price screens show\n  (\"Illustrative, as of 2026-11-25\"); current says which SIFMA month Current is\n  (\"Dec 2026 for every product\", Step 6f).",
         "properties": {
           "as_of": {
             "format": "date",
             "title": "As Of",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
             "type": "string"
           },
           "curve_status": {
@@ -1178,7 +1231,8 @@
           "trade_date",
           "source",
           "curve_status",
-          "label"
+          "label",
+          "current"
         ],
         "title": "PriceFileRef",
         "type": "object"

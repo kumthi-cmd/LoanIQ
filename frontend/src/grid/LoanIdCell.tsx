@@ -20,6 +20,8 @@ import type { LoanRow } from "../api/types";
 export interface LoanGridContext {
   /** Show the card for a loan at a box on screen; null hides it. Absent before slotting. */
   onLoanHover?: (loanId: string | null, anchor: DOMRect | null) => void;
+  /** Show the loan's Best Execution card (Step 6f, BestexCell); absent before a run. */
+  onBestexHover?: (loanId: string | null, anchor: DOMRect | null) => void;
 }
 
 /**

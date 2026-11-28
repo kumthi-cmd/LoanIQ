@@ -17,9 +17,11 @@ The three panels show the tape's shape:
 - **Program mix**: balance by program. The program decides who can buy a loan:
   the GSEs for Conventional and High-Balance, Ginnie Mae for FHA, VA and USDA,
   banks and private investors for Jumbo and Non-QM.
-- **Slotting**: once Product Slotting has run, how many loans carry each spec story
-  (low loan balance tiers, Low FICO, New York, Puerto Rico), how many go generic TBA
-  and how many no agency pool takes. Before a run it offers to run it.
+- **Slotting & Best Execution**: once Product Slotting has run, how many loans carry
+  each spec story (low loan balance tiers, Low FICO, New York, Puerto Rico), how many
+  go generic TBA and how many no agency pool takes. Under it, once Best Execution has
+  run, the pickup over delivering everything TBA, how many loans win TBA or a spec
+  pool, and the price file it came from. Before each run it offers to run it.
 - **MBA delinquency**: how many loans are Current, and how many are in each late
   status, from 30 days to foreclosure, REO and bankruptcy.
 
@@ -40,8 +42,13 @@ bps too.
 **Product Slotting** (in the sidebar, or the Slotting panel) slots the whole tape and
 adds two columns: **Slot**, the pool and its buy-up and buy-down coupons (from the net
 rate: note rate minus SFEE and GFEE), and **Spec Stories**.
-Hover a loan ID to see where that loan can go, or why it cannot. "Explain" above this
-text switches to Product Slotting's own explanation.
+Hover a loan ID to see where that loan can go, or why it cannot. **Best Execution**
+(in the sidebar, or the panel, once the tape is slotted) prices every slotted loan's
+options and adds three more: **Best Execution**, the winning product, coupon and pool;
+**AIP**, its all-in price in 32nds; and **Pickup ($)** over the best TBA option. Hover
+a Best Execution cell to see every option the loan had, best first. If a newer price
+file comes out, or slotting runs again, a notice says the result is stale. "Explain"
+above this text switches to Product Slotting's or Best Execution's own explanation.
 
 All loans are synthetic, and every number and threshold is illustrative.
 
@@ -50,11 +57,12 @@ When the screen opens it makes five calls at once: `/api/loans/columns` for the
 column list, `/api/loans/summary` for the headline numbers, `/api/loans/breakdowns`
 for the program and delinquency panels, `/api/loans/questions` for the chip counts and
 `/api/tape` for the field and seller counts; the app also asks
-`/api/slotting/status` for the Slotting panel. Each panel is one GROUP BY over an
+`/api/slotting/status` and `/api/bestex/status` for the Slotting & Best Execution
+panel. Each panel is one GROUP BY over an
 in-memory DuckDB copy of the tape, so even a 50,000-loan tape answers in milliseconds.
 The order of the delinquency statuses is a setting in the API's config, not in the
-screen. After a Product Slotting run the screen fetches the column list again and
-rebuilds the grid with the two new columns.
+screen. After a Product Slotting run, or a Best Execution run, the screen fetches the
+column list again and rebuilds the grid with the new columns.
 
 The grid is AG Grid Community with the Infinite Row Model: it asks `/api/loans` for
 100 loans at a time as you scroll, so a tape of any size scrolls the same. Sorting

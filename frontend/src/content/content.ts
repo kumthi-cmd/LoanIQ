@@ -3,7 +3,8 @@
  *
  * Where it sits: repo content/ (glossary, screen explanations, column terms, desk
  * question labels, screen captions, the Showcase pages, build facts, the Ask the
- * Tape agent's explainer and diagram, Product Slotting's words and the Price Grid's) ->
+ * Tape agent's explainer and diagram, Product Slotting's words, the Price Grid's and,
+ * from Step 6f, Best Execution's) ->
  * [content.ts] -> Explain panel, glossary tooltips, grid header tooltips, panel
  * captions, desk-question chips, the About and How it was built pages.
  *
@@ -22,6 +23,9 @@ import agentMd from "@content/agent.md?raw";
 //   a data: URL). The page shows it with <img src>, so its markup never enters the DOM.
 import agentDiagramSvgUrl from "@content/diagrams/ask-the-tape-agent.svg";
 import askTheTapeJson from "@content/ask-the-tape.json";
+import bestexJson from "@content/bestex.json";
+import bestExecutionScreenJson from "@content/screens/best-execution.json";
+import bestExecutionMd from "@content/screens/best-execution.md?raw";
 import askTheTapeScreenJson from "@content/screens/ask-the-tape.json";
 import askTheTapeMd from "@content/screens/ask-the-tape.md?raw";
 import buildFactsJson from "@content/build-facts.json";
@@ -68,9 +72,11 @@ export function termTooltip(term: string): string | undefined {
 
 /**
  * Column name -> glossary term, for grid header tooltips.
- * BUSINESS: hovering "LTV (%)" explains LTV. TECH: from content/loan-columns.json "terms".
+ * BUSINESS: hovering "LTV (%)" explains LTV; from Step 6f hovering "AIP" explains the
+ *   all-in price. TECH: the tape's terms from content/loan-columns.json "terms", plus
+ *   the three Best Execution columns' from content/bestex.json "terms".
  */
-export const columnTerms: Record<string, string> = loanColumnsJson.terms;
+export const columnTerms: Record<string, string> = { ...loanColumnsJson.terms, ...bestexJson.terms };
 
 /**
  * One desk-question chip's words.
@@ -98,6 +104,8 @@ export const screenExplanations = {
   "product-slotting": productSlottingMd,
   // BUSINESS: the Price Grid screen, live from Step 6c.
   "price-grid": priceGridMd,
+  // BUSINESS: Best Execution, a Loan Tape action like Product Slotting (Step 6f).
+  "best-execution": bestExecutionMd,
 } as const;
 
 export type ScreenId = keyof typeof screenExplanations;
@@ -112,6 +120,7 @@ export const screenTerms: Record<ScreenId, string[]> = {
   "ask-the-tape": askTheTapeScreenJson.terms,
   "product-slotting": productSlottingJson.terms,
   "price-grid": priceGridJson.terms,
+  "best-execution": bestExecutionScreenJson.terms,
 };
 
 /** A screen explanation split for the Explain panel's two tabs. */
@@ -188,6 +197,27 @@ export const slottingCellWords = {
   reasons: Object.values(slottingJson.reasons).map((r) => r.short),
   reasonShort: Object.fromEntries(Object.entries(slottingJson.reasons).map(([k, r]) => [k, r.short])) as Record<string, string>,
 } as const;
+
+// =============================================================================
+// Best Execution (Step 6f)
+// =============================================================================
+
+/**
+ * Best Execution's words on screen: the sidebar action, the run dialog, its part of
+ * the Slotting & Best Execution panel, the notices, the hover card and the Explain switch.
+ * BUSINESS: every word the screen shows that the back end does not send.
+ * TECH: the "screen" section of content/bestex.json; the rest of that file is the
+ *   back end's (commentary templates, cell text, reasons).
+ */
+export const bestexContent = bestexJson.screen;
+
+/**
+ * BUSINESS: how a Best Execution cell starts when the loan is not priced ("Not
+ *   priced: Delinquent"), so the grid can grey it out.
+ * TECH: the text before "{short}" in content/bestex.json reasons.not_slotted, the same
+ *   template the server fills.
+ */
+export const bestexNotPricedPrefix = bestexJson.reasons.not_slotted.split("{short}")[0];
 
 // =============================================================================
 // The Agent mark's explainer (Step 4d)
