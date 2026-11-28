@@ -10,7 +10,8 @@ import type { ColumnInfo, LoanRow } from "../api/types";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_COLUMN_WIDTHS, SLOT_COLUMN_WIDTHS } from "./gridConfig";
+import { BestexCell } from "./BestexCell";
+import { BESTEX_COLUMN_WIDTHS, DEFAULT_COLUMN_WIDTHS, SLOT_COLUMN_WIDTHS } from "./gridConfig";
 import { LoanIdCell } from "./LoanIdCell";
 import { SlotCell } from "./SlotCell";
 import { SpecStoriesCell } from "./SpecStoriesCell";
@@ -163,10 +164,12 @@ describe("buildColumnDefs default widths (Step 1g)", () => {
   // BUSINESS: every default column has a width, and the tape's 12 add up to less than
   //   the grid's width at 1440 px with the explanation closed (about 1,150 px). Since
   //   Step 5b the default list also names Slot and Spec Stories, which appear only
-  //   after Product Slotting and then scroll sideways (SLOT_COLUMN_WIDTHS); they are
+  //   after Product Slotting and then scroll sideways (SLOT_COLUMN_WIDTHS), and since
+  //   Step 6f the three Best Execution columns (BESTEX_COLUMN_WIDTHS); they are
   //   outside that budget by design.
   it("sizes all 12 default columns within the 1440 px budget", () => {
-    const all = [...Object.keys(DEFAULT_COLUMN_WIDTHS), ...Object.keys(SLOT_COLUMN_WIDTHS)];
+    const all = [...Object.keys(DEFAULT_COLUMN_WIDTHS), ...Object.keys(SLOT_COLUMN_WIDTHS),
+      ...Object.keys(BESTEX_COLUMN_WIDTHS)];
     expect(all.sort()).toEqual(configuredDefaultColumns().sort());
     expect(Object.keys(DEFAULT_COLUMN_WIDTHS)).toHaveLength(12);
     const total = Object.values(DEFAULT_COLUMN_WIDTHS).reduce((a, b) => a + b, 0);
@@ -187,5 +190,29 @@ describe("buildColumnDefs default widths (Step 1g)", () => {
     expect([slot.cellRenderer, stories.cellRenderer]).toEqual([SlotCell, SpecStoriesCell]);
     expect([slot.headerClass, stories.cellClass]).toEqual(["col-slotting", "col-slotting"]);
     expect(defs.find((d) => d.field === "loan_id")!.cellRenderer).toBe(LoanIdCell);
+  });
+
+  // BUSINESS: the three Best Execution columns (Step 6f) are sized, tinted like the
+  //   slot columns, and the winner cell opens the loan's options; AIP reads in 32nds
+  //   and the pickup in dollars, both right-aligned with a number filter.
+  it("gives the Best Execution columns their width, cell, tint and formats", () => {
+    const defs = buildColumnDefs([
+      ...COLUMNS,
+      { name: "best_execution", type: "VARCHAR", kind: "text", label: "Best Execution", default_visible: true },
+      { name: "bestex_aip", type: "DECIMAL(12,6)", kind: "number", label: "AIP", default_visible: true },
+      { name: "bestex_pickup_usd", type: "DECIMAL(14,2)", kind: "number", label: "Pickup ($)", default_visible: true },
+    ]);
+    const [winner, aip, pickup] = ["best_execution", "bestex_aip", "bestex_pickup_usd"]
+      .map((n) => defs.find((d) => d.field === n)!);
+    expect([winner.width, aip.width, pickup.width]).toEqual([
+      BESTEX_COLUMN_WIDTHS.best_execution, BESTEX_COLUMN_WIDTHS.bestex_aip, BESTEX_COLUMN_WIDTHS.bestex_pickup_usd]);
+    expect(winner.cellRenderer).toBe(BestexCell);
+    expect([winner.headerClass, aip.cellClass, pickup.cellClass]).toEqual(["col-slotting", "col-slotting", "col-slotting"]);
+    const fmt = (def: typeof aip, value: number) =>
+      (def.valueFormatter as (p: { value: number }) => string)({ value });
+    expect(fmt(aip, 97.5)).toBe("97-16");
+    expect(fmt(pickup, 353.1)).toBe("353");
+    expect([aip.type, aip.filter, pickup.filter]).toEqual(["rightAligned", "agNumberColumnFilter", "agNumberColumnFilter"]);
+    expect(winner.headerTooltip).toContain("all-in price");
   });
 });

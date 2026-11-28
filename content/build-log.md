@@ -1,6 +1,84 @@
 # Build log
 One entry per step, newest first. Copy the template for each new step.
 
+## Step 6f, Best Execution on the Loan Tape (2026-11-28)
+- Built:
+  - A sidebar action, "6 Best Execution", like Product Slotting's. It is disabled
+    ("Slot the tape first") until the tape is slotted, then shows "Last run 4:12 PM",
+    or "Stale: run again".
+  - A run dialog in the same three stages as slotting:
+    - Confirm: the slotted loans to price, today's price file and Current month, and
+      the multiples in force.
+    - Running: nine commentary lines, paced one at a time.
+    - Done: the winners and the pickup over TBA. It then lands on the Loan Tape with
+      a notice.
+  - Three new Loan Tape columns, shown by default and sortable and filterable on the
+    server:
+    - Best Execution: "UMBS 30 6.0 · LLB 200K", or "Not priced: Delinquent"
+    - AIP: in 32nds, "97-16"
+    - Pickup ($)
+  - A hover card on the Best Execution cell (also opened by focusing the cell): every
+    option the loan had, best first, with the TBA price, pay-up, coupon gap and AIP;
+    the GNMA II buy-down marked not deliverable; the pickup; the price file.
+  - Best Execution's summary under the Slotting bars, in a panel renamed "Slotting &
+    Best Execution": the pickup in $ and bps, TBA / spec / not priced counts, the price
+    file and a Stale tag.
+  - A stale notice for a newer price file, for a new slotting run (which clears the
+    three columns), or when there is no price file today.
+  - Back end: a `bestex` table and the grid view rebuilt with the three columns when a
+    run publishes. The status now also carries today's price file and the multiples.
+- Desk problem it solves: a trader sees, on the tape itself, where every loan should
+  go and what that is worth over all-TBA, can sort by the biggest pickups or filter to
+  the LLB winners, and can open any loan to see why its execution won.
+- My key decisions:
+  - No design board for this step; follow the plan.
+  - The summary goes in the Slotting panel (option a), so the Loan Tape keeps three
+    panels.
+  - Best Execution, AIP and Pickup ($) shown by default.
+  - A new slotting run clears the three columns until Best Execution runs again.
+- What Claude Code did:
+  - Planned the step from Product Slotting's screen.
+  - Moved the run dialog's state, stream reader, modal frame and progress block into
+    shared code, so both stages use one copy. Slotting's own tests passed unchanged
+    before and after the move.
+  - Built the cell's text on the server, from content's words, so the grid, the
+    filter and the card agree.
+  - Kept the grid untouched if slotting runs again while Best Execution is still
+    pricing.
+  - Took real API answers from the seeded tape for the front-end fixtures.
+  - Updated tests whose expectations the step changes on purpose, and removed none:
+    - the sidebar list (Best Execution is no longer "Planned")
+    - the default-columns checks (three more names)
+    - the panel's name in three slotting tests and one layout test (the layout test
+      still checks that the longer title fits on one line)
+  - Reworded the button's hint to "Slot the tape first", so it no longer matches
+    tests that look for "Product Slotting".
+- What I changed after review:
+- Tests and coverage:
+  - Back end: 790 tests (9 new, `tests/test_bestex_grid.py`), coverage 98.9%
+    (`bestex.py` 99%, `bestex_api.py` 97%). They cover:
+    - the three columns after a run;
+    - the worked loan's cell (`UMBS 30 6.0 · LLB 200K`, 97.5, $353.10);
+    - "Not priced: Delinquent";
+    - GNMA II winners at the buy-up coupon only;
+    - sorting by pickup, and the LLB and TBA filter counts matching the totals;
+    - the status's price file and multiples;
+    - a new slotting clearing the columns, and a rerun bringing them back;
+    - a run from an older slotting leaving the grid alone.
+  - Front end: 312 tests (28 new):
+    - the flow across the app (disabled before slotting, the confirm facts, paced
+      commentary, notice, columns reload, stale notice, a refused run);
+    - the hover card (ranked options, GNMA II blocked, not priced, the cache);
+    - the panel summary, the cell, the sentences, the 32nds format, the columns'
+      widths and formats, and the Explain switch.
+  - End to end: 39 tests (4 new, their own Playwright project after slotting's):
+    - run it from the sidebar;
+    - hover the worked loan's cell;
+    - filter the Best Execution column;
+    - a new slotting clears it, and the stale notice runs it again.
+  - `test.ps1`: all layers passed.
+- My take:
+
 ## Step 6e, the Best Execution engine (back end) (2026-11-28)
 - Built:
   - The engine (`backend/app/bestex.py`): for every slotted loan, the options

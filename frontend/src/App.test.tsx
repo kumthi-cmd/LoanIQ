@@ -123,11 +123,15 @@ describe("App", () => {
       ["1Loan Tape", "4Ask the Tape", "6Price Grid", "About", "How it was built", "kumthi-cmd/LoanIQ"],
     );
     // BUSINESS: in the Price group, the Price Grid sits between Product Slotting and
-    //   Best Execution (still Planned until Step 6d).
+    //   Best Execution. Since Step 6f Best Execution is an action like Product
+    //   Slotting, not Planned; before the tape is slotted it is disabled and says why.
     const price = within(nav.getByRole("list", { name: "Price" }));
     expect(price.getAllByRole("listitem").map((li) => li.textContent?.replace("Planned", " (Planned)"))).toEqual(
-      ["5Product Slotting", "6Price Grid", "6Best Execution (Planned)"],
+      ["5Product Slotting", "6Price Grid", "6Best ExecutionSlot the tape first"],
     );
+    const bestex = nav.getByRole("button", { name: /Best Execution/ });
+    expect(bestex).toHaveAttribute("aria-haspopup", "dialog");
+    expect(bestex).toBeDisabled();
     // BUSINESS: since Step 5b Product Slotting is an action on the Loan Tape, not a
     //   screen: a button (not a link, not Planned) that opens its dialog.
     const slotting = nav.getByRole("button", { name: /Product Slotting/ });

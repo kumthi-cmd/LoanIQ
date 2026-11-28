@@ -33,7 +33,9 @@
  *   - onLoanHover (Step 5b, after Product Slotting has run) goes into AG Grid's
  *     `context`, which every cell renderer receives: LoanIdCell calls it on mouse
  *     hover. For keyboard users, focusing a Loan ID cell (arrow keys) opens the same
- *     card, and Escape or focusing another cell closes it.
+ *     card, and Escape or focusing another cell closes it. onBestexHover (Step 6f,
+ *     after Best Execution has run) does the same for the Best Execution cell and
+ *     its card of ranked options.
  */
 import type { CellFocusedEvent, CellKeyDownEvent, ColDef, GridState, SortModelItem } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
@@ -41,7 +43,7 @@ import { useMemo, useState } from "react";
 import type { ColumnInfo, LoanRow } from "../api/types";
 import { gridConfig } from "../grid/gridConfig";
 import { loanIqGridTheme } from "../grid/gridTheme";
-import { buildColumnDefs, PINNED_COLUMN } from "../grid/loanColumns";
+import { BESTEX_COLUMN, buildColumnDefs, PINNED_COLUMN } from "../grid/loanColumns";
 import { createLoanDatasource } from "../grid/loanDatasource";
 import type { LoanGridContext } from "../grid/LoanIdCell";
 
@@ -70,15 +72,18 @@ interface LoanGridProps {
   initialSort?: SortModelItem[];
   /** BUSINESS: show a loan's slot card (Step 5b); absent before Product Slotting has run. */
   onLoanHover?: LoanGridContext["onLoanHover"];
+  /** BUSINESS: show a loan's Best Execution card (Step 6f); absent before a run. */
+  onBestexHover?: LoanGridContext["onBestexHover"];
 }
 
 /**
- * The on-screen box of a focused Loan ID cell, for placing the card.
- * TECH: AG Grid marks each row with row-index and each cell with col-id.
+ * The on-screen box of a focused cell, for placing a card.
+ * TECH: AG Grid marks each row with row-index and each cell with col-id. colId is one
+ *   of LoanIQ's own column names, never user input.
  */
-function focusedCellBox(rowIndex: number | null): DOMRect | null {
+function focusedCellBox(rowIndex: number | null, colId: string): DOMRect | null {
   if (rowIndex === null) return null;
-  const cell = document.querySelector(`[row-index="${rowIndex}"] [col-id="${PINNED_COLUMN}"]`);
+  const cell = document.querySelector(`[row-index="${rowIndex}"] [col-id="${colId}"]`);
   return cell ? cell.getBoundingClientRect() : null;
 }
 
@@ -93,6 +98,7 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
  */
 export function LoanGrid({
   columns, onRowCount, question = null, hiddenColumns = NO_HIDDEN, initialFilter = null, initialSort, onLoanHover,
+  onBestexHover,
 }: LoanGridProps) {
   const [error, setError] = useState<string | null>(null);
   // TECH: read once by AG Grid at creation; useState keeps the first value so a
@@ -118,18 +124,28 @@ export function LoanGrid({
     [onRowCount, question],
   );
 
-  // TECH: one context object per onLoanHover, so cells are not redrawn needlessly.
-  const context = useMemo<LoanGridContext>(() => ({ onLoanHover }), [onLoanHover]);
-  // BUSINESS: keyboard users open the slot card by moving onto a Loan ID cell.
+  // TECH: one context object per pair of callbacks, so cells are not redrawn needlessly.
+  const context = useMemo<LoanGridContext>(() => ({ onLoanHover, onBestexHover }), [onLoanHover, onBestexHover]);
+  // BUSINESS: keyboard users open the slot card by moving onto a Loan ID cell, and
+  //   the Best Execution card by moving onto a Best Execution cell (Step 6f); moving
+  //   anywhere else closes whichever card is open.
   const onCellFocused = (e: CellFocusedEvent<LoanRow>) => {
-    if (!onLoanHover) return;
     const col = typeof e.column === "object" && e.column ? e.column.getColId() : e.column;
     const row = e.rowIndex === null ? undefined : e.api.getDisplayedRowAtIndex(e.rowIndex)?.data;
-    if (col === PINNED_COLUMN && row) onLoanHover(String(row.loan_id), focusedCellBox(e.rowIndex));
-    else onLoanHover(null, null);
+    const id = row ? String(row.loan_id) : null;
+    if (onLoanHover) {
+      if (col === PINNED_COLUMN && id) onLoanHover(id, focusedCellBox(e.rowIndex, PINNED_COLUMN));
+      else onLoanHover(null, null);
+    }
+    if (onBestexHover) {
+      if (col === BESTEX_COLUMN && id) onBestexHover(id, focusedCellBox(e.rowIndex, BESTEX_COLUMN));
+      else onBestexHover(null, null);
+    }
   };
   const onCellKeyDown = (e: CellKeyDownEvent<LoanRow>) => {
-    if (onLoanHover && (e.event as KeyboardEvent | null)?.key === "Escape") onLoanHover(null, null);
+    if ((e.event as KeyboardEvent | null)?.key !== "Escape") return;
+    onLoanHover?.(null, null);
+    onBestexHover?.(null, null);
   };
 
   return (

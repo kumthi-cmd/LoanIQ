@@ -86,6 +86,7 @@ from app.pricing import api as pricing_api
 from app.pricing.config import load_pricing_config
 from app.pricing.sources import build_price_source
 from app.pricing.treasury import Fetch
+from app.bestex import BESTEX_GRID_COLUMNS
 from app.slotting import (GRID_COLUMNS, GRID_VIEW, SlottingRules, add_agent_columns, agent_column_labels,
                           load_slotting_rules, load_slotting_words, story_labels)
 from app.slotting_api import SlottingService
@@ -136,12 +137,14 @@ def agent_labels(labels: dict[str, str], rules: SlottingRules | None, words: dic
 
 
 def all_labels() -> dict[str, str]:
-    """Headers for every grid column: the tape's own, then the two slotting adds.
+    """Headers for every grid column: the tape's own, the two slotting adds, then the
+    three best execution adds (Step 6f).
 
-    TECH: slot labels live with the other slotting words in content/slotting.json,
-      so loan-columns.json stays exactly the tape's fields.
+    TECH: slot labels live with the other slotting words in content/slotting.json and
+      best execution's in content/bestex.json, so loan-columns.json stays exactly
+      the tape's fields.
     """
-    return {**load_labels(), **load_slotting_words()["labels"]}
+    return {**load_labels(), **load_slotting_words()["labels"], **bestex_api.load_bestex_words()["labels"]}
 
 
 API_CONFIG = load_api_config()
@@ -269,10 +272,21 @@ class LoanStore:
 
     def show_slots(self) -> None:
         """BUSINESS: the Loan Tape gains Slot and Spec Stories once slotting publishes.
+          A new slotting run also drops best execution's three columns (Step 6f): the
+          view it rebuilds has only the slot columns, and best execution's status
+          says it is stale until it runs again.
 
         TECH: called by the slotting run right after its transaction commits.
         """
         self.grid = (GRID_VIEW, {**self.columns, **GRID_COLUMNS})
+
+    def show_bestex(self) -> None:
+        """BUSINESS: the Loan Tape gains Best Execution, AIP and Pickup ($) once best
+        execution publishes (Step 6f).
+
+        TECH: called by the best execution service right after write_grid commits.
+        """
+        self.grid = (GRID_VIEW, {**self.columns, **GRID_COLUMNS, **BESTEX_GRID_COLUMNS})
 
 
 def ensure_tape(data_dir: Path) -> Path:
@@ -490,22 +504,23 @@ def build_pricing(rules: SlottingRules | None, slotting_words: dict[str, Any],
                                       story_labels(rules, slotting_words))
 
 
-def build_bestex(con: duckdb.DuckDBPyConnection, rules: SlottingRules | None,
-                 slotting: SlottingService, prices: pricing_api.PricingService | None,
+def build_bestex(store: LoanStore, slotting: SlottingService, prices: pricing_api.PricingService | None,
                  slotting_words: dict[str, Any]) -> bestex_api.BestexService | None:
     """The best execution service (Step 6e), or None when there are no prices.
 
     BUSINESS: it prices the slots Product Slotting published, from the same price
-      source as the Price Grid screen, so both show the same prices.
+      source as the Price Grid screen, so both show the same prices. When a run
+      publishes, the Loan Tape shows its three columns (Step 6f: store.show_bestex).
     TECH: pricing.toml is read a second time for its [bestex] multiples (a few
       milliseconds at start-up), so build_pricing keeps its shape.
     """
+    rules = store.slotting
     if rules is None or prices is None:
         return None
     return bestex_api.BestexService(
-        con, prices.source, load_pricing_config(rules).executions, slotting,
+        store.con, prices.source, load_pricing_config(rules).executions, slotting,
         bestex_api.load_bestex_words(), slotting_words, story_labels(rules, slotting_words),
-        prices.words["label"])
+        prices.words["label"], on_publish=store.show_bestex)
 
 
 def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
@@ -553,8 +568,7 @@ def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
         app.state.prices = build_pricing(store.slotting, words, price_fetch,
                                          price_clock or (lambda: datetime.now(UTC)))
         # BUSINESS: Best Execution (Step 6e) prices those slots from those prices.
-        app.state.bestex = build_bestex(store.con, store.slotting, app.state.slotting,
-                                        app.state.prices, words)
+        app.state.bestex = build_bestex(store, app.state.slotting, app.state.prices, words)
         yield
         close_ask_service(app.state.ask)
         store.con.close()

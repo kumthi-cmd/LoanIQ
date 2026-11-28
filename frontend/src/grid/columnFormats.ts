@@ -16,6 +16,9 @@
  *                              percent (0.25), shown in basis points (x 100), the
  *                              way a desk quotes fees; at most 1 decimal
  *   bps       12.5, 0          a value already in bps (excess, shortfall)
+ *   price32   97-16, 98-25+    a price in points shown in 32nds (Step 6f, the AIP
+ *                              column): whole points, a dash, two-digit 32nds, and
+ *                              "+" for half a 32nd (101-23+ = 101 + 23.5/32)
  * TECH: COLUMN_FORMATS names the columns that need a special format; every other
  *   number is a count and every other date a date. Display only: the grid sorts and
  *   filters on the raw values from the API (a feeBps filter parses what the trader
@@ -24,7 +27,7 @@
  *   null or undefined (for example margin on a fixed-rate loan) shows as blank.
  */
 
-export type NumberFormat = "money" | "rate" | "ratio" | "count" | "points" | "feeBps" | "bps";
+export type NumberFormat = "money" | "rate" | "ratio" | "count" | "points" | "feeBps" | "bps" | "price32";
 
 /** BUSINESS: one basis point is 0.01%, so a percent fee x 100 is its bps (0.25% = 25 bps). */
 export const BPS_PER_PERCENT = 100;
@@ -52,10 +55,30 @@ export const COLUMN_FORMATS: Record<string, NumberFormat> = {
   initial_cap: "points",
   periodic_cap: "points",
   lifetime_cap: "points",
+  // BUSINESS: Best Execution's columns (Step 6f): the winning all-in price in 32nds,
+  //   the pickup over TBA in dollars.
+  bestex_aip: "price32",
+  bestex_pickup_usd: "money",
 };
 
-/** TECH: en-US formatters, one per format, built once. */
-const FORMATTERS: Record<NumberFormat, Intl.NumberFormat> = {
+/**
+ * A price in points as the desk quotes it, in 32nds.
+ * BUSINESS: 97.5 -> "97-16"; 98.796875 -> "98-25+" (98 + 25.5/32); 101.71875 ->
+ *   "101-23". A TBA price is never negative.
+ * TECH: rounded to the nearest 1/64 of a point first (Math.round: half up; the back
+ *   end's format32.py rounds half-even, which differs only exactly on a 1/128 tie,
+ *   for display only). Blank for a non-number or a negative, like formatNumber.
+ */
+export function formatPrice32(points: unknown): string {
+  if (typeof points !== "number" || !Number.isFinite(points) || points < 0) return "";
+  const sixtyFourths = Math.round(points * 64);
+  const whole = Math.floor(sixtyFourths / 64);
+  const rest = sixtyFourths - whole * 64;
+  return `${whole}-${String(Math.floor(rest / 2)).padStart(2, "0")}${rest % 2 ? "+" : ""}`;
+}
+
+/** TECH: en-US formatters, one per format, built once (price32 has its own function). */
+const FORMATTERS: Record<Exclude<NumberFormat, "price32">, Intl.NumberFormat> = {
   money: new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }),
   rate: new Intl.NumberFormat("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }),
   ratio: new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -76,6 +99,7 @@ const FORMATTERS: Record<NumberFormat, Intl.NumberFormat> = {
  */
 export function formatNumber(value: unknown, format: NumberFormat): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  if (format === "price32") return formatPrice32(value);
   const shown = format === "feeBps" ? value * BPS_PER_PERCENT : value;
   return FORMATTERS[format].format(shown);
 }

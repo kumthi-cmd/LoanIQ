@@ -119,7 +119,7 @@
       "close": "Close"
     },
     "panel": {
-      "name": "Slotting",
+      "name": "Slotting & Best Execution",
       "caption": "Loans",
       "tiered": "{label} tiers",
       "note": "A loan can fit several stories; it still goes into one pool.",

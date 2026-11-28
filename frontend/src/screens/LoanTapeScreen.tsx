@@ -36,6 +36,13 @@
  *     Spec Stories) and the grid is rebuilt (its key includes the run time). The
  *     notice says what changed. Once slotted, hovering or focusing a loan ID opens
  *     its SlotCard; the screen holds which loan and where.
+ *   - Best Execution (Step 6f, bestex/BestexContext.tsx) works the same way: when a
+ *     run finishes, the columns are fetched again (now with Best Execution, AIP and
+ *     Pickup ($)) and the grid is rebuilt; its run time joins the grid's key. Its
+ *     summary sits in the "Slotting & Best Execution" panel, its notice and stale
+ *     notice above the panels, and hovering or focusing a Best Execution cell opens
+ *     its BestexCard. One hover at a time: the screen holds which card, which loan
+ *     and where.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router";
@@ -48,12 +55,18 @@ import { ExplainPanel } from "../components/ExplainPanel";
 import { KpiTiles } from "../components/KpiTiles";
 import { LoanGrid } from "../components/LoanGrid";
 import { ProgramMixPanel } from "../components/ProgramMixPanel";
+import { BestexCard } from "../components/BestexCard";
+import { BestexNotice } from "../components/BestexNotice";
+import { BestexStaleNotice } from "../components/BestexStaleNotice";
+import { BestexSummary } from "../components/BestexSummary";
 import { SlotCard } from "../components/SlotCard";
 import { SlottingNotice } from "../components/SlottingNotice";
 import { SlottingPanel } from "../components/SlottingPanel";
+import { useBestex } from "../bestex/BestexContext";
+import { columnsShown } from "../bestex/bestexText";
 import { useSlotting } from "../slotting/SlottingContext";
 import { columnsInUse, readLoanTapeParams } from "../ask/loanTapeUrl";
-import { deskQuestionLabels, fillCaption, loanTapeContent, slottingContent } from "../content/content";
+import { bestexContent, deskQuestionLabels, fillCaption, loanTapeContent, slottingContent } from "../content/content";
 import { formatNumber } from "../grid/columnFormats";
 import { gridConfig } from "../grid/gridConfig";
 import type { LayoutContext } from "../App";
@@ -99,9 +112,17 @@ export function LoanTapeScreen() {
   // BUSINESS: Product Slotting's last run, its notice, and the loan being hovered.
   const slotting = useSlotting();
   const runAt = slotting.status?.run_at ?? null;
-  const [hovered, setHovered] = useState<{ loanId: string; anchor: DOMRect } | null>(null);
+  // BUSINESS: Best Execution's last run, while its three columns are on the tape
+  //   (a new slotting clears them).
+  const bestex = useBestex();
+  const bestexRunAt = columnsShown(bestex.status) ? bestex.status?.run_at ?? null : null;
+  // TECH: one card at a time: the slot card (loan ID) or the Best Execution card.
+  const [hovered, setHovered] = useState<{ card: "slot" | "bestex"; loanId: string; anchor: DOMRect } | null>(null);
   const onLoanHover = useCallback((loanId: string | null, anchor: DOMRect | null) => {
-    setHovered(loanId && anchor ? { loanId, anchor } : null);
+    setHovered((h) => (loanId && anchor ? { card: "slot", loanId, anchor } : h?.card === "slot" ? null : h));
+  }, []);
+  const onBestexHover = useCallback((loanId: string | null, anchor: DOMRect | null) => {
+    setHovered((h) => (loanId && anchor ? { card: "bestex", loanId, anchor } : h?.card === "bestex" ? null : h));
   }, []);
   // BUSINESS: the filter, sort and chip an Ask the Tape answer opened the grid with.
   const fromUrl = useMemo(
@@ -139,8 +160,9 @@ export function LoanTapeScreen() {
   }, [setRowCount]);
 
   // BUSINESS: the grid's columns, fetched again after a Product Slotting run, which
-  //   adds Slot and Spec Stories (shown by default, api.toml [columns]).
-  // TECH: runAt is null before any run, so this also runs once on first draw.
+  //   adds Slot and Spec Stories, and after a Best Execution run, which adds its
+  //   three (all shown by default, api.toml [columns]).
+  // TECH: both times are null before any run, so this also runs once on first draw.
   useEffect(() => {
     const ctrl = new AbortController();
     setHovered(null);
@@ -153,7 +175,7 @@ export function LoanTapeScreen() {
         if (!ctrl.signal.aborted) setError(e.message);
       });
     return () => ctrl.abort();
-  }, [runAt]);
+  }, [runAt, bestexRunAt]);
 
   // BUSINESS: the grid's matching count shows in the header and the grid footer.
   // TECH: useCallback keeps one function between redraws, so LoanGrid's datasource
@@ -196,13 +218,17 @@ export function LoanTapeScreen() {
       )}
 
       {slotting.notice && <SlottingNotice run={slotting.notice} onClose={slotting.closeNotice} />}
+      {bestex.notice && <BestexNotice run={bestex.notice} onClose={bestex.closeNotice} />}
+      {bestex.status && bestex.slotted && <BestexStaleNotice status={bestex.status} onRun={bestex.open} />}
 
       <div className="screen-body">
         <div className="screen-main">
           <KpiTiles summary={summary} />
           <div className="panels">
             <ProgramMixPanel programs={breakdowns?.programs ?? null} />
-            <SlottingPanel status={slotting.status} onRun={slotting.open} />
+            <SlottingPanel status={slotting.status} onRun={slotting.open}>
+              {slotting.status && <BestexSummary status={bestex.status} slotted={bestex.slotted} onRun={bestex.open} />}
+            </SlottingPanel>
             <DelinquencyPanel statuses={breakdowns?.dq_status ?? null} />
           </div>
           <DeskQuestionChips counts={questionCounts} active={question} onChange={setQuestion} />
@@ -217,9 +243,10 @@ export function LoanTapeScreen() {
           )}
           <section className="grid-card" aria-label="Loan grid">
             {columns && (
-              <LoanGrid key={`${searchParams.toString()}|${runAt ?? ""}`} columns={columns} onRowCount={onRowCount}
-                question={question} hiddenColumns={hidden} initialFilter={fromUrl.filter} initialSort={fromUrl.sort}
-                onLoanHover={runAt ? onLoanHover : undefined} />
+              <LoanGrid key={`${searchParams.toString()}|${runAt ?? ""}|${bestexRunAt ?? ""}`} columns={columns}
+                onRowCount={onRowCount} question={question} hiddenColumns={hidden} initialFilter={fromUrl.filter}
+                initialSort={fromUrl.sort} onLoanHover={runAt ? onLoanHover : undefined}
+                onBestexHover={bestexRunAt ? onBestexHover : undefined} />
             )}
             <div className="grid-foot">
               <span data-testid="grid-showing">
@@ -227,7 +254,9 @@ export function LoanTapeScreen() {
                 {" · "}
                 {fillCaption(captions.gridPaging, { blockSize: gridConfig.blockSize })}
               </span>
-              <span>{runAt ? slottingContent.grid.hoverHint : captions.gridServer}</span>
+              <span>
+                {bestexRunAt ? bestexContent.grid.hoverHint : runAt ? slottingContent.grid.hoverHint : captions.gridServer}
+              </span>
             </div>
           </section>
         </div>
@@ -235,9 +264,13 @@ export function LoanTapeScreen() {
           <ExplainPanel screen="loan-tape" onClose={() => setExplainOpen(false)}
             choicesLabel={slottingContent.explain.switchLabel}
             choices={[{ screen: "loan-tape", label: slottingContent.explain.loanTape },
-              { screen: "product-slotting", label: slottingContent.explain.slotting }]} />
+              { screen: "product-slotting", label: slottingContent.explain.slotting },
+              { screen: "best-execution", label: bestexContent.explain.bestex }]} />
         )}
-        {hovered && runAt && <SlotCard loanId={hovered.loanId} anchor={hovered.anchor} runAt={runAt} />}
+        {hovered?.card === "slot" && runAt && <SlotCard loanId={hovered.loanId} anchor={hovered.anchor} runAt={runAt} />}
+        {hovered?.card === "bestex" && bestexRunAt && (
+          <BestexCard loanId={hovered.loanId} anchor={hovered.anchor} runAt={bestexRunAt} />
+        )}
       </div>
     </div>
   );

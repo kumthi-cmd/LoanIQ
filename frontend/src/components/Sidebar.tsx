@@ -16,13 +16,15 @@
  *   after the link, in the same row, never inside it: a button inside a link is
  *   invalid HTML, and a click on the mark would also navigate. The link's name then
  *   says so: "Ask the Tape, agent".
- *   An action item (Step 5b: Product Slotting) is a button, drawn by
- *   SlottingNavButton, that opens the run dialog instead of a screen.
+ *   An action item (Step 5b: Product Slotting; Step 6f: Best Execution) is a button,
+ *   drawn by SlottingNavButton or BestexNavButton, that opens its run dialog instead
+ *   of a screen.
  */
 import { NavLink } from "react-router";
 import { askTheTapeContent } from "../content/content";
 import { NAV_GROUPS, type NavItem } from "../nav";
 import { AgentMark } from "./AgentMark";
+import { BestexNavButton } from "./BestexNavButton";
 import { SlottingNavButton } from "./SlottingNavButton";
 
 /**
@@ -49,6 +51,7 @@ function StepNumber({ step }: { step: number | null }) {
  */
 function NavEntry({ item }: { item: NavItem }) {
   if (item.action === "product-slotting") return <SlottingNavButton step={item.step} />;
+  if (item.action === "best-execution") return <BestexNavButton step={item.step} />;
   if (item.live) {
     const link = (
       <NavLink to={item.path} end className="nav-link"

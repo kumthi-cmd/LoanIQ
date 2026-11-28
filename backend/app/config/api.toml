@@ -77,4 +77,8 @@ default_visible = [
   # BUSINESS: the two columns Product Slotting adds (Step 5b). They exist only after
   #   a run, so before one they are simply skipped; Ask the Tape never has them.
   "slot", "spec_stories",
+  # BUSINESS: the three columns Best Execution adds (Step 6f): the winner, its all-in
+  #   price and the pickup over TBA. Like the slot columns, they exist only after a
+  #   run (and until the next slotting run), so otherwise they are skipped.
+  "best_execution", "bestex_aip", "bestex_pickup_usd",
 ]

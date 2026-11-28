@@ -72,4 +72,17 @@ describe("ExplainPanel", () => {
     expect(panel.getByRole("tabpanel")).toHaveTextContent(/where can this loan go/);
     expect(panel.getByText(`Glossary · ${screenTerms["product-slotting"][0]}`)).toBeInTheDocument();
   });
+
+  it("switches to the Best Execution explanation and its glossary terms (Step 6f)", async () => {
+    // BUSINESS: Best Execution is a Loan Tape action too, and explains itself the same way.
+    render(<ExplainPanel screen="loan-tape" onClose={() => undefined} choicesLabel="Explain"
+      choices={[{ screen: "loan-tape", label: "Loan Tape" }, { screen: "product-slotting", label: "Product Slotting" },
+        { screen: "best-execution", label: "Best Execution" }]} />);
+    const panel = within(screen.getByRole("complementary", { name: "Screen explanation" }));
+    const choice = within(panel.getByRole("group", { name: "Explain" }));
+    await userEvent.click(choice.getByRole("button", { name: "Best Execution" }));
+    expect(choice.getByRole("button", { name: "Best Execution" })).toHaveAttribute("aria-pressed", "true");
+    expect(panel.getByRole("tabpanel")).toHaveTextContent(/how should each loan be sold/);
+    expect(panel.getByText(`Glossary · ${screenTerms["best-execution"][0]}`)).toBeInTheDocument();
+  });
 });

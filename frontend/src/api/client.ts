@@ -9,16 +9,17 @@
  *   the Tape (Step 4b): who is answering, every row behind an answer, one loan for
  *   the drawer, and a saved query's rerun. For Product Slotting (Step 5b): the last
  *   run and the rules in force, and one loan's hover card. For the Price Grid (Step
- *   6c): today's price file. Streams are read event by
- *   event in their own modules (ask/askStream.ts, slotting/slottingStream.ts).
+ *   6c): today's price file. For Best Execution (Step 6f): its status and one loan's
+ *   ranked options. Streams are read event by event in their own modules
+ *   (ask/askStream.ts, stageRun/stageStream.ts).
  * TECH: plain fetch() with relative URLs, so the same code works through Vite's dev
  *   proxy and against the built app served by FastAPI. A non-2xx answer throws an
  *   ApiError carrying the server's message (for example a 400 for a bad filter),
  *   so callers never treat an error body as data.
  */
 import type {
-  AskStatus, Breakdowns, ColumnInfo, LoanRecord, LoanSlots, LoansPage, PriceGrid, QuestionCount, RerunRequest,
-  SlottingStatus, StoredQuery, Summary, TapeInfo,
+  AskStatus, BestexStatus, Breakdowns, ColumnInfo, LoanBestex, LoanRecord, LoanSlots, LoansPage, PriceGrid,
+  QuestionCount, RerunRequest, SlottingStatus, StoredQuery, Summary, TapeInfo,
 } from "./types";
 
 /**
@@ -138,6 +139,25 @@ export const fetchSlottingStatus = (signal?: AbortSignal) =>
  */
 export const fetchLoanSlots = (loanId: string, signal?: AbortSignal) =>
   getJson<LoanSlots>(`/api/loans/${encodeURIComponent(loanId)}/slots`, signal);
+
+// ---------------------------------------------------------------------------
+// Best Execution (Step 6f). The run itself streams: bestex/bestexStream.ts.
+// ---------------------------------------------------------------------------
+
+/**
+ * BUSINESS: "Last run 4:12 PM", "Stale: run again" or "Not run on this tape", the
+ *   totals, and today's price file and multiples for the confirm dialog.
+ * TECH: may wait for Treasury on the first call of a New York day, like the grid.
+ */
+export const fetchBestexStatus = (signal?: AbortSignal) =>
+  getJson<BestexStatus>("/api/bestex/status", signal);
+
+/**
+ * BUSINESS: one loan's ranked options, winner first, each part of its price.
+ * TECH: 409 before any run; 404 for a loan not on the tape.
+ */
+export const fetchLoanBestex = (loanId: string, signal?: AbortSignal) =>
+  getJson<LoanBestex>(`/api/loans/${encodeURIComponent(loanId)}/bestex`, signal);
 
 // ---------------------------------------------------------------------------
 // The price file (Step 6c's Price Grid screen; built in Steps 6a and 6b).

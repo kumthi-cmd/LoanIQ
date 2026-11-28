@@ -16,8 +16,9 @@
  *   the planned ones wait at the bottom of the workflow (docs/decisions.md).
  *   An item with agent: true is answered by an AI agent and carries the Agent mark
  *   (components/AgentMark.tsx), so a visitor can see which screen uses Claude.
- *   An item with an action (Step 5b: Product Slotting) is a button that does
- *   something to the Loan Tape instead of opening a screen (docs/decisions.md).
+ *   An item with an action (Step 5b: Product Slotting; Step 6f: Best Execution) is a
+ *   button that does something to the Loan Tape instead of opening a screen
+ *   (docs/decisions.md).
  * TECH: one list drives both the sidebar and the router. A screen becomes live by
  *   setting live: true and adding its route in App.tsx. React Router then swaps the
  *   screen in the page with no reload.
@@ -37,7 +38,7 @@ export interface NavItem {
   step: number | null;
   live: boolean;
   agent?: boolean;
-  action?: "product-slotting";
+  action?: "product-slotting" | "best-execution";
 }
 
 /** One sidebar group. BUSINESS: a stage of the desk's workflow. */
@@ -65,7 +66,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // BUSINESS: live from Step 6c: the desk's illustrative TBA price file (prices,
       //   drops and pay-ups), the prices Best Execution will use.
       { label: "Price Grid", path: "/prices", step: 6, live: true },
-      { label: "Best Execution", path: "/best-ex", step: 6, live: false },
+      // BUSINESS: from Step 6f an action on the Loan Tape like Product Slotting: it
+      //   prices the slots and adds three columns (components/BestexNavButton.tsx).
+      { label: "Best Execution", path: "#best-execution", step: 6, live: false, action: "best-execution" },
     ],
   },
   {

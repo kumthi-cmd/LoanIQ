@@ -21,7 +21,8 @@ import type { CellClassParams, ColDef, ValueFormatterParams } from "ag-grid-comm
 import type { ColumnInfo, LoanRow } from "../api/types";
 import { columnTerms, termTooltip } from "../content/content";
 import { bpsToPercent, formatBoolean, formatDate, formatNumber, numberFormatFor, percentToBpsText } from "./columnFormats";
-import { DEFAULT_COLUMN_WIDTHS, SLOT_COLUMN_WIDTHS } from "./gridConfig";
+import { BestexCell } from "./BestexCell";
+import { BESTEX_COLUMN_WIDTHS, DEFAULT_COLUMN_WIDTHS, SLOT_COLUMN_WIDTHS } from "./gridConfig";
 import { LoanIdCell } from "./LoanIdCell";
 import { SlotCell } from "./SlotCell";
 import { SpecStoriesCell } from "./SpecStoriesCell";
@@ -38,6 +39,10 @@ export const CURRENT_STATUS = "Current";
 //   GRID_COLUMNS.
 export const SLOT_COLUMN = "slot";
 export const SPEC_STORIES_COLUMN = "spec_stories";
+// BUSINESS: the three columns Best Execution adds (Step 6f), tinted like the slot
+//   columns. TECH: names as backend/app/bestex.py BESTEX_GRID_COLUMNS.
+export const BESTEX_COLUMN = "best_execution";
+export const BESTEX_COLUMNS = [BESTEX_COLUMN, "bestex_aip", "bestex_pickup_usd"];
 
 // TECH: the AG Grid filter options the API supports, per column kind. The "or equal"
 //   and "not equal" options were added in Step 4b, so an Ask the Tape filter such as
@@ -109,7 +114,9 @@ function kindSettings(col: ColumnInfo): Partial<ColDef<LoanRow>> {
  *   loan_id gets "cell-mono" (a monospace font), so IDs line up character by character.
  *   From Step 5b loan_id is drawn by LoanIdCell (the slot card on hover), and slot and
  *   spec_stories by SlotCell and SpecStoriesCell, with the "col-slotting" class on
- *   header and cells; their widths come from SLOT_COLUMN_WIDTHS.
+ *   header and cells; their widths come from SLOT_COLUMN_WIDTHS. From Step 6f the
+ *   three Best Execution columns get the same class, widths from
+ *   BESTEX_COLUMN_WIDTHS, and best_execution is drawn by BestexCell (its card on hover).
  */
 export function buildColumnDefs(columns: ColumnInfo[], hidden: ReadonlySet<string> = new Set()): ColDef<LoanRow>[] {
   return columns.map((col) => {
@@ -126,7 +133,7 @@ export function buildColumnDefs(columns: ColumnInfo[], hidden: ReadonlySet<strin
     // BUSINESS: default columns start at a width fitted to their content, so all 12
     //   fit at 1440 px (gridConfig.ts). TECH: minWidth drops with it, because the grid
     //   default minWidth (90 px) would otherwise widen FICO, State, LTV and DTI again.
-    const width = DEFAULT_COLUMN_WIDTHS[col.name] ?? SLOT_COLUMN_WIDTHS[col.name];
+    const width = DEFAULT_COLUMN_WIDTHS[col.name] ?? SLOT_COLUMN_WIDTHS[col.name] ?? BESTEX_COLUMN_WIDTHS[col.name];
     if (width !== undefined) {
       def.width = width;
       def.minWidth = width;
@@ -139,6 +146,11 @@ export function buildColumnDefs(columns: ColumnInfo[], hidden: ReadonlySet<strin
     }
     if (col.name === SLOT_COLUMN || col.name === SPEC_STORIES_COLUMN) {
       def.cellRenderer = col.name === SLOT_COLUMN ? SlotCell : SpecStoriesCell;
+      def.headerClass = "col-slotting";
+      def.cellClass = "col-slotting";
+    }
+    if (BESTEX_COLUMNS.includes(col.name)) {
+      if (col.name === BESTEX_COLUMN) def.cellRenderer = BestexCell;
       def.headerClass = "col-slotting";
       def.cellClass = "col-slotting";
     }

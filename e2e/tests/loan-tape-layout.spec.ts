@@ -62,8 +62,9 @@ async function expectOneLineTitlesAndChips(page: Page) {
   //   over the title's own text node gives one rectangle per line fragment; distinct
   //   tops = lines. The text node is found by its words inside the panel (region),
   //   because a glossary-linked title (MBA delinquency) also holds its hidden
-  //   definition, so the element's whole text is more than the title.
-  for (const name of ["Program mix", "Slotting", "MBA delinquency"]) {
+  //   definition, so the element's whole text is more than the title. Since Step 6f
+  //   the middle panel is "Slotting & Best Execution", and its longer title must fit too.
+  for (const name of ["Program mix", "Slotting & Best Execution", "MBA delinquency"]) {
     const lines = await page.getByRole("region", { name }).evaluate((panel, title) => {
       const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {

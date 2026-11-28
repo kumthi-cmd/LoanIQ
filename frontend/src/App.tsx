@@ -16,11 +16,15 @@
  *   - New screens: add an entry here and set live: true in nav.ts.
  *   - Product Slotting (Step 5b) is shared by the sidebar, its dialog and the Loan
  *     Tape, so the layout wraps everything in SlottingProvider and draws the dialog
- *     once, above whichever screen is showing.
+ *     once, above whichever screen is showing. Best Execution (Step 6f) works the
+ *     same way: BestexProvider sits inside SlottingProvider (it waits for, and is
+ *     made stale by, slotting runs) and BestexDialog is drawn beside SlottingDialog.
  */
 import { useState } from "react";
 import { Outlet, type RouteObject } from "react-router";
 import { AppHeader } from "./components/AppHeader";
+import { BestexProvider } from "./bestex/BestexContext";
+import { BestexDialog } from "./components/BestexDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SlottingDialog } from "./components/SlottingDialog";
 import { SlottingProvider } from "./slotting/SlottingContext";
@@ -48,16 +52,19 @@ export function Layout() {
   const context: LayoutContext = { setRowCount };
   return (
     <SlottingProvider>
-      <div className="app">
-        <AppHeader rowCount={rowCount} />
-        <div className="app-body">
-          <Sidebar />
-          <main className="app-main">
-            <Outlet context={context} />
-          </main>
+      <BestexProvider>
+        <div className="app">
+          <AppHeader rowCount={rowCount} />
+          <div className="app-body">
+            <Sidebar />
+            <main className="app-main">
+              <Outlet context={context} />
+            </main>
+          </div>
+          <SlottingDialog />
+          <BestexDialog />
         </div>
-        <SlottingDialog />
-      </div>
+      </BestexProvider>
     </SlottingProvider>
   );
 }

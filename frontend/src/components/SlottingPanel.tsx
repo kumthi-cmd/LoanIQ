@@ -11,11 +11,14 @@
  *   much no agency pool takes. A loan can fit several stories, so the story bars add
  *   up to more than the slotted loans; it still goes into one pool. Before any run the
  *   panel says so and offers to run it.
+ *   From Step 6f the panel is "Slotting & Best Execution": Best Execution's summary
+ *   (pickup, winners, price file) sits under the bars, passed in as children.
  * TECH: bars scale to the largest count (barScale.ts), loans not dollars, in story
  *   order from spec_stories.toml (the server's order), with each family's label from
  *   the rules summary. Story bars use the accent colour; generic TBA and not slotted
  *   are grey, because they are not stories.
  */
+import type { ReactNode } from "react";
 import type { SlottingStatus } from "../api/types";
 import { fillCaption, slottingCellWords, slottingContent } from "../content/content";
 import { formatNumber } from "../grid/columnFormats";
@@ -29,6 +32,8 @@ interface SlottingPanelProps {
   status: SlottingStatus | null;
   /** Open the run dialog. */
   onRun: () => void;
+  /** BUSINESS: Best Execution's part of the panel (Step 6f: BestexSummary), under the bars. */
+  children?: ReactNode;
 }
 
 interface Row {
@@ -64,7 +69,7 @@ export function slottingRows(status: SlottingStatus): Row[] {
  * The Slotting panel.
  * BUSINESS: the tape's spec-story mix, or a way to run slotting.
  */
-export function SlottingPanel({ status, onRun }: SlottingPanelProps) {
+export function SlottingPanel({ status, onRun, children }: SlottingPanelProps) {
   const rows = status ? slottingRows(status) : [];
   const max = Math.max(0, ...rows.map((r) => r.loans));
   return (
@@ -91,6 +96,7 @@ export function SlottingPanel({ status, onRun }: SlottingPanelProps) {
           <button type="button" className="btn btn-accent" onClick={onRun}>{words.run}</button>
         </div>
       )}
+      {children}
     </SummaryPanel>
   );
 }
