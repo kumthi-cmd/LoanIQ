@@ -29,6 +29,11 @@ panels_budget_ms = 300
 #   server never pauses between steps; the screen paces the commentary.
 #   tests/test_slotting.py checks it. Illustrative.
 slotting_run_budget_ms = 3000
+# TECH: a whole Best Execution run (POST /api/bestex/run, every step to the done
+#   event) on the same 50,000-loan tape, slotted first, must finish faster than
+#   this. The engine works in exact Decimal, about 160,000 options on that tape.
+#   tests/test_bestex_api.py checks it. Illustrative.
+bestex_run_budget_ms = 5000
 
 [breakdowns]
 # BUSINESS: the "Note rate distribution" panel groups loans into note-rate buckets

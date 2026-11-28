@@ -50,6 +50,9 @@ TECH:
       the slotting rules, and app/pricing/ builds app.state.prices. Nothing is
       fetched at start-up: the first GET /api/prices/grid of each New York day
       fetches Treasury's curve (app/pricing/treasury.py).
+    - Best execution (Step 6e): app.state.bestex prices the published slots against
+      today's price file on POST /api/bestex/run (app/bestex_api.py); its
+      multiples come from pricing.toml [bestex]. The result lives in memory.
     Limits (page sizes), panel settings (note-rate buckets, status order) and the
     default columns both screens show live in app/config/api.toml; column labels in content/loan-columns.json; chip labels in
     content/desk-questions.json; the agent's models and limits in app/config/llm.toml.
@@ -78,7 +81,7 @@ from app.agent.providers.base import LLMProvider
 from app.agent.service import build_ask_service, close_ask_service
 from app.desk_questions import DESK_QUESTIONS_PATH, DeskQuestion, load_desk_questions
 from app.loan_query import ColumnTypes, QueryError, column_kind, parse_filter, parse_sort, select_list
-from app import slotting_api
+from app import bestex_api, slotting_api
 from app.pricing import api as pricing_api
 from app.pricing.config import load_pricing_config
 from app.pricing.sources import build_price_source
@@ -487,11 +490,30 @@ def build_pricing(rules: SlottingRules | None, slotting_words: dict[str, Any],
                                       story_labels(rules, slotting_words))
 
 
+def build_bestex(con: duckdb.DuckDBPyConnection, rules: SlottingRules | None,
+                 slotting: SlottingService, prices: pricing_api.PricingService | None,
+                 slotting_words: dict[str, Any]) -> bestex_api.BestexService | None:
+    """The best execution service (Step 6e), or None when there are no prices.
+
+    BUSINESS: it prices the slots Product Slotting published, from the same price
+      source as the Price Grid screen, so both show the same prices.
+    TECH: pricing.toml is read a second time for its [bestex] multiples (a few
+      milliseconds at start-up), so build_pricing keeps its shape.
+    """
+    if rules is None or prices is None:
+        return None
+    return bestex_api.BestexService(
+        con, prices.source, load_pricing_config(rules).executions, slotting,
+        bestex_api.load_bestex_words(), slotting_words, story_labels(rules, slotting_words),
+        prices.words["label"])
+
+
 def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
                questions_path: Path = DESK_QUESTIONS_PATH,
                agent_config: AgentConfig | None = None,
                ask_providers: dict[str, LLMProvider] | None = None,
-               price_fetch: Fetch | None = None) -> FastAPI:
+               price_fetch: Fetch | None = None,
+               price_clock: Callable[[], datetime] | None = None) -> FastAPI:
     """Build the FastAPI app that serves the tape in data_dir and the SPA in spa_dir.
 
     TECH: the lifespan loads the store before the first request and closes DuckDB
@@ -501,7 +523,8 @@ def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
       agent_config and ask_providers let tests run Ask the Tape on their own limits
       and on a FakeProvider; by default llm.toml and the real adapters are used.
       price_fetch replaces the Treasury download (url -> XML bytes) in tests, so
-      they never touch the network.
+      they never touch the network; price_clock (an aware datetime) fixes the New
+      York day for the price file, so a test can move it to make a newer file.
     """
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -527,7 +550,11 @@ def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
             ask_tape.add_stage_async("slotting")
 
         app.state.slotting = SlottingService(store.con, store.slotting, words, on_publish=published)
-        app.state.prices = build_pricing(store.slotting, words, price_fetch)
+        app.state.prices = build_pricing(store.slotting, words, price_fetch,
+                                         price_clock or (lambda: datetime.now(UTC)))
+        # BUSINESS: Best Execution (Step 6e) prices those slots from those prices.
+        app.state.bestex = build_bestex(store.con, store.slotting, app.state.slotting,
+                                        app.state.prices, words)
         yield
         close_ask_service(app.state.ask)
         store.con.close()
@@ -596,12 +623,13 @@ def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
         """BUSINESS: "41 fields · 6 fictional sellers" under the screen title."""
         return fetch_tape_info(store.con, len(store.columns))
 
-    # BUSINESS: Ask the Tape (Step 4a), Product Slotting (Step 5a) and the price
-    #   file (Step 6a).
+    # BUSINESS: Ask the Tape (Step 4a), Product Slotting (Step 5a), the price file
+    #   (Step 6a) and Best Execution (Step 6e).
     # TECH: before the catch-all below.
     app.include_router(ask_api.router)
     app.include_router(slotting_api.router)
     app.include_router(pricing_api.router)
+    app.include_router(bestex_api.router)
 
     # TECH: registered last, so every /api route above wins first. "{path:path}" is a
     #   FastAPI path parameter that matches the rest of the URL, slashes included.

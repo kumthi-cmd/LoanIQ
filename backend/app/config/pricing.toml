@@ -12,10 +12,11 @@
 #        (each story's full pay-up lives in spec_stories.toml)
 #     5. the Current delivery month from SIFMA's settlement calendar     [settlement]
 #        and the drop to the next month (Step 6b)                         [drop]
+#     6. what each loan's coupon gap is worth to best execution (6e)     [bestex]
 #   The coupon ladder uses slotting.toml's coupon_step_pct, so slots and prices
 #   share one step. A price file for any date is rebuilt from that date's curve
 #   plus this file, so nothing is stored on disk.
-#   ALL SPREADS, DURATIONS, CAPS, BANDS AND PRICES ARE ILLUSTRATIVE. Sources:
+#   ALL SPREADS, DURATIONS, CAPS, BANDS, MULTIPLES AND PRICES ARE ILLUSTRATIVE. Sources:
 #   docs/public-sources.md (Treasury); the model's numbers are listed there
 #   under "Rules without a recorded source". Why: docs/decisions.md, 2026-11-27.
 #
@@ -214,6 +215,45 @@ financing_tenor = "1M"
 financing_spread_pct = 0.0
 cpr_floor_pct = 6.0
 cpr_ceiling_pct = 25.0
+
+# -----------------------------------------------------------------------------
+# Best execution (Step 6e): what the coupon gap is worth
+# BUSINESS: slotting gives every loan two coupons from its net rate (note rate -
+#   SFEE - GFEE): the buy-up coupon below it, with some excess rate left over, and
+#   the buy-down coupon above it, short by the rest (slotting.toml [coupons]).
+#   Best execution prices both, in points per $100 of balance:
+#     buy-up:   AIP = TBA price + pay-up + excess (percent)    x buy_up_multiple
+#     buy-down: AIP = TBA price + pay-up - shortfall (percent) x buy_down_multiple
+#   e.g. 12.5 bps of excess on UMBS = 0.125 x 4.0 = +0.500 points (16/32);
+#   37.5 bps of shortfall = 0.375 x 5.0 = -1.875 points (60/32).
+#   A multiple is points of price per 1.00 percent of coupon a year: roughly what
+#   a strip of interest is worth today over the loan's expected life.
+#   Buying down costs more than buying up earns (buy_down_multiple above
+#   buy_up_multiple): the desk pays cash today for a strip whose value falls if the
+#   loan prepays, and the agency prices in that risk.
+#   GNMA II: no buy-down. A Ginnie Mae II loan's note rate must be at least 25 and
+#   at most 75 bps above its pool's coupon (Ginnie Mae MBS Guide, ch. 24, Part 2;
+#   docs/public-sources.md): 19 bps minimum servicing + the 6 bps guaranty fee. The
+#   tape's GNMA II loans carry exactly those fees (loan_tape_gen.toml), so a
+#   coupon above the net rate would leave less than 25 bps: not deliverable. The
+#   buy-up side is allowed; the excess is kept as extra servicing, valued at a
+#   lower multiple than UMBS because that market is thinner.
+#   ALL MULTIPLES ARE ILLUSTRATIVE; no public source is recorded for them
+#   (docs/public-sources.md, "Rules without a recorded source").
+# TECH: one table per agency in slotting.toml [agencies], no more, no fewer.
+#   buy_down_allowed: true needs buy_down_multiple, above buy_up_multiple; false
+#   must leave buy_down_multiple out. app/pricing/config.py checks this when the
+#   app starts.
+# -----------------------------------------------------------------------------
+
+[bestex.UMBS]
+buy_up_multiple = 4.0
+buy_down_allowed = true
+buy_down_multiple = 5.0
+
+[bestex."GNMA II"]
+buy_up_multiple = 3.5
+buy_down_allowed = false
 
 # -----------------------------------------------------------------------------
 # SIFMA settlement calendar (Step 6b)

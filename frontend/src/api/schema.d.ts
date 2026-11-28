@@ -116,6 +116,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bestex/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Bestex
+         * @description BUSINESS: price every slotted loan, streaming each step with its counts.
+         *
+         *     TECH: a plain (sync) generator that FastAPI runs on a worker thread. Event
+         *       types: step (9), done (the new status), error (busy, not slotted, no price
+         *       file, or failed).
+         */
+        post: operations["run_bestex_api_bestex_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bestex/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bestex Status
+         * @description BUSINESS: "Priced 11:42 AM from the 2026-11-25 file" or "Not run"; stale or not.
+         */
+        get: operations["bestex_status_api_bestex_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -238,6 +282,29 @@ export interface paths {
          * @description BUSINESS: the tape's headline numbers, weighted by current UPB.
          */
         get: operations["summary_api_loans_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/{loan_id}/bestex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Loan Bestex
+         * @description BUSINESS: one loan's ranked options, winner first, and each part of the price.
+         *
+         *     TECH: 400 for a malformed id (LN + 8 digits), 409 if best execution has not
+         *       run, 404 for an id not on this tape.
+         */
+        get: operations["loan_bestex_api_loans__loan_id__bestex_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -422,6 +489,97 @@ export interface components {
             stages: components["schemas"]["AgentStage"][];
         };
         /**
+         * BestexStatus
+         * @description GET /api/bestex/status.
+         *
+         *     BUSINESS: stale is true when today's price file is not the one the result was
+         *       priced from (stale_reason "price_file"), slotting has run again since
+         *       ("slotting"), or there is no price file today to compare ("no_price_file").
+         *     TECH: run_at is UTC; price_file and totals are null until a run finishes.
+         */
+        BestexStatus: {
+            /**
+             * Illustrative
+             * @default true
+             */
+            illustrative: boolean;
+            price_file?: components["schemas"]["PriceFileRef"] | null;
+            /** Run */
+            run: boolean;
+            /** Run At */
+            run_at?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /** Stale Reason */
+            stale_reason?: ("price_file" | "slotting" | "no_price_file") | null;
+            totals?: components["schemas"]["BestexTotals"] | null;
+        };
+        /**
+         * BestexTotals
+         * @description The counts a finished run reports.
+         *
+         *     BUSINESS: priced + not_priced = loans. pickup_usd (dollars, cents) and
+         *       pickup_bps (of priced UPB) are what best execution adds over delivering every
+         *       loan TBA. by_execution: winners by TBA / story family; by_side: winners at the
+         *       buy-up vs the buy-down coupon; model_only_winners: winners on coupons outside
+         *       today's traded band; options: every option priced; blocked: coupons listed
+         *       but not allowed (GNMA II buy-downs); not_priced_by_reason: slotting's reasons
+         *       plus no_price.
+         */
+        BestexTotals: {
+            /** Blocked */
+            blocked: number;
+            /** By Execution */
+            by_execution: {
+                [key: string]: components["schemas"]["ExecutionBucket"];
+            };
+            /** By Side */
+            by_side: {
+                [key: string]: components["schemas"]["Bucket"];
+            };
+            /** Loans */
+            loans: number;
+            /** Model Only Winners */
+            model_only_winners: number;
+            /** Not Priced */
+            not_priced: number;
+            /** Not Priced By Reason */
+            not_priced_by_reason: {
+                [key: string]: components["schemas"]["Bucket"];
+            };
+            /** Options */
+            options: number;
+            /** Pickup Bps */
+            pickup_bps: string;
+            /** Pickup Usd */
+            pickup_usd: string;
+            /** Priced */
+            priced: number;
+            /** Priced Upb */
+            priced_upb: string;
+        };
+        /**
+         * BlockedOut
+         * @description A coupon listed but not priced. BUSINESS: GNMA II's buy-down, with why.
+         */
+        BlockedOut: {
+            /** Coupon */
+            coupon: string;
+            /** Reason */
+            reason: string;
+            /** Side */
+            side: string;
+            /** Side Label */
+            side_label: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * Breakdowns
          * @description GET /api/loans/breakdowns: the three summary panels, whole tape.
          *
@@ -436,6 +594,16 @@ export interface components {
             note_rates: components["schemas"]["RateBucket"][];
             /** Programs */
             programs: components["schemas"]["ProgramSlice"][];
+        };
+        /**
+         * Bucket
+         * @description BUSINESS: a count of loans and their current UPB (dollars).
+         */
+        Bucket: {
+            /** Loans */
+            loans: number;
+            /** Upb */
+            upb: string;
         };
         /**
          * ColumnInfo
@@ -461,6 +629,24 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * ExecutionBucket
+         * @description BUSINESS: winners of one execution (TBA or a story family); tiers splits a
+         *     family with several stories (the LLB tiers), empty otherwise.
+         */
+        ExecutionBucket: {
+            /** Loans */
+            loans: number;
+            /**
+             * Tiers
+             * @default {}
+             */
+            tiers: {
+                [key: string]: components["schemas"]["Bucket"];
+            };
+            /** Upb */
+            upb: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -475,6 +661,59 @@ export interface components {
             loans: number;
             /** Status */
             status: string;
+        };
+        /**
+         * LoanBestex
+         * @description GET /api/loans/{loan_id}/bestex.
+         *
+         *     BUSINESS: product is the price-grid row ("UMBS 30"), current_month the SIFMA
+         *       month Current stands for ("Dec 2026"). options are ranked, winner first.
+         *       pickup_32nds and pickup_usd (dollars on current UPB) are the winner over the
+         *       best TBA option. stale says the result is from an older price file.
+         */
+        LoanBestex: {
+            /** Agency */
+            agency?: string | null;
+            /**
+             * Blocked
+             * @default []
+             */
+            blocked: components["schemas"]["BlockedOut"][];
+            /** Current Month */
+            current_month?: string | null;
+            /** Current Upb */
+            current_upb: string;
+            /**
+             * Illustrative
+             * @default true
+             */
+            illustrative: boolean;
+            /** Loan Id */
+            loan_id: string;
+            not_priced?: components["schemas"]["NotPricedOut"] | null;
+            /**
+             * Options
+             * @default []
+             */
+            options: components["schemas"]["OptionOut"][];
+            /** Pickup 32Nds */
+            pickup_32nds?: string | null;
+            /** Pickup Usd */
+            pickup_usd?: string | null;
+            price_file: components["schemas"]["PriceFileRef"];
+            /** Priced */
+            priced: boolean;
+            /** Product */
+            product?: string | null;
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+            /** Stale */
+            stale: boolean;
+            /** Term */
+            term?: string | null;
         };
         /**
          * LoanRecord
@@ -625,6 +864,18 @@ export interface components {
             sifma_class: string;
         };
         /**
+         * NotPricedOut
+         * @description Why a loan is not priced. TECH: reason is the code; short for a grid, text for a card.
+         */
+        NotPricedOut: {
+            /** Reason */
+            reason: string;
+            /** Short */
+            short: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * NotSlotted
          * @description Why a loan is not slotted. TECH: reason is the code; short for the grid, text for the card.
          */
@@ -635,6 +886,57 @@ export interface components {
             short: string;
             /** Text */
             text: string;
+        };
+        /**
+         * OptionOut
+         * @description One ranked option, with each part of its price.
+         *
+         *     BUSINESS (points per $100 unless named): aip = tba_price + payup_pts + gap_pts.
+         *       payup_32nds is the story's pay-up (0 for TBA); gap_bps is the excess
+         *       (buy-up) or shortfall (buy-down), multiple its price per 1.00 percent, and
+         *       gap_pts its value (+ at the buy-up coupon, - at the buy-down). vs_winner_32nds
+         *       is how far below the winner it is (0 for the winner). The _32nds texts are
+         *       rounded to the nearest 1/64 for display; the numbers are exact.
+         */
+        OptionOut: {
+            /** Aip */
+            aip: string;
+            /** Aip 32Nds */
+            aip_32nds: string;
+            /** Coupon */
+            coupon: string;
+            /** Execution */
+            execution: string;
+            /** Family */
+            family: string;
+            /** Gap Bps */
+            gap_bps: string;
+            /** Gap Pts */
+            gap_pts: string;
+            /** Label */
+            label: string;
+            /** Model Only */
+            model_only: boolean;
+            /** Multiple */
+            multiple: string;
+            /** Payup 32Nds */
+            payup_32nds: string;
+            /** Payup Pts */
+            payup_pts: string;
+            /** Rank */
+            rank: number;
+            /** Side */
+            side: string;
+            /** Side Label */
+            side_label: string;
+            /** Tba Price */
+            tba_price: string;
+            /** Tba Price 32Nds */
+            tba_price_32nds: string;
+            /** Vs Winner 32Nds */
+            vs_winner_32nds: string;
+            /** Winner */
+            winner: boolean;
         };
         /**
          * PayupCell
@@ -689,6 +991,35 @@ export interface components {
             price: string;
             /** Price 32Nds */
             price_32nds: string;
+        };
+        /**
+         * PriceFileRef
+         * @description Which price file a result was priced from.
+         *
+         *     BUSINESS: as_of is the Treasury curve's date, trade_date the New York date the
+         *       Current months were picked for; label is the line price screens show
+         *       ("Illustrative, as of 2026-11-25").
+         */
+        PriceFileRef: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Curve Status
+             * @enum {string}
+             */
+            curve_status: "live" | "cached" | "fixture";
+            /** Label */
+            label: string;
+            /** Source */
+            source: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
         };
         /**
          * PriceGrid
@@ -1205,6 +1536,46 @@ export interface operations {
             };
         };
     };
+    run_bestex_api_bestex_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+        };
+    };
+    bestex_status_api_bestex_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BestexStatus"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -1341,6 +1712,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Summary"];
+                };
+            };
+        };
+    };
+    loan_bestex_api_loans__loan_id__bestex_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanBestex"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

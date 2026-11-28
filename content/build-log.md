@@ -1,6 +1,79 @@
 # Build log
 One entry per step, newest first. Copy the template for each new step.
 
+## Step 6e, the Best Execution engine (back end) (2026-11-28)
+- Built:
+  - The engine (`backend/app/bestex.py`): for every slotted loan, the options
+    {buy-up coupon, buy-down coupon} x {TBA, each spec story it fits}, each priced
+    from today's price file at the Current month as an all-in price (AIP) = TBA
+    price + pay-up + excess x the buy-up multiple (or - shortfall x the buy-down
+    multiple). The highest AIP wins; ties go to TBA, then the lower coupon.
+    Model-only coupons are priced and flagged.
+  - Pickup per loan (winner minus the best TBA option, in 32nds and dollars on
+    current UPB), and a run summary: loans and UPB priced, pickup vs all-TBA in $
+    and bps, winners by execution (LLB tiers nested) and by coupon side, not priced
+    by reason.
+  - Multiples per agency in `pricing.toml` `[bestex]`, illustrative: UMBS buy-up
+    4.0 and buy-down 5.0, GNMA II buy-up 3.5 and no buy-down.
+  - Three routes, built like slotting's: `POST /api/bestex/run` (nine steps of
+    running commentary over SSE), `GET /api/bestex/status` (stale when today's
+    price file is newer, or slotting ran again), `GET /api/loans/{loan_id}/bestex`
+    (ranked options with every part of the price, the price file's as-of).
+  - Docs: `docs/domain/best-execution.md` with a worked loan (LN10965477),
+    `content/screens/best-execution.md` and its terms, six glossary entries, a
+    decision record, and the public-sources rows.
+- Desk problem it solves: slotting said where each loan can go; this says where it
+  should go. On the seeded tape, with the 2026-11-25 file: 1,467 loans priced, 1,179
+  win TBA and 288 a spec pool, 847 at the buy-down coupon, and spec pools plus the
+  choice of coupon add $162,040 (4.71 bps) over delivering everything TBA.
+- My key decisions:
+  - The AIP formula, the no-stacking rule, the tie rule (TBA, then the lower coupon)
+    and pricing model-only cells with a flag.
+  - The multiples, buy-down above buy-up, as illustrative values with no recorded
+    source.
+  - GNMA II priced at the buy-up coupon only (option A), after Claude Code
+    explained that Ginnie Mae allows no buy-down.
+  - A `no_price` reason for a coupon the price file lacks.
+- What Claude Code did:
+  - Planned the step and proposed the multiples, with a check that they produce
+    both outcomes (buy-down wins at a discount, buy-up at a premium).
+  - Explained GNMA II's fee rules and laid out the two options.
+  - Confirmed the Ginnie Mae rule in the MBS Guide, chapter 24, Part 2, the chapter
+    already on file: "at least 25 but not more than 75 basis points higher than the
+    interest rate on the related securities". The fetched PDF had to be unpacked
+    with a small zlib script, because no PDF library is installed.
+  - Found and fixed a slow spot. The first 50,000-loan run took 4.3 s against a
+    5 s budget. DuckDB's DECIMAL-to-Python conversion was the bottleneck, so the
+    slots are now read as text into exact Decimals, and each coupon's gap value is
+    worked once. A run now takes 3.1 to 3.7 s.
+  - Resolved the GNMA II "known simplification" left by Step 6d in the slotting docs
+    and the Product Slotting explanation.
+- What I changed after review:
+- Tests and coverage:
+  - Back end: 781 tests (50 new), coverage 99.0% (`bestex.py` 100%,
+    `bestex_api.py` 97%).
+    - Hand-worked loans: TBA wins at a discount coupon; LLB beats NY at a premium,
+      with no stacking; the buy-down coupon wins deep in the discount, and the buy-up
+      wins where the price curve flattens; both tie rules; on a coupon exactly;
+      GNMA II at the buy-up only; model-only flags; pickup in dollars.
+    - Not priced: each of slotting's reasons, plus no price for a coupon or a
+      product; a story without a pay-up stops the run.
+    - The multiples: nine ways a bad `[bestex]` table stops the app.
+    - On the seeded tape:
+      - all nine commentary lines;
+      - totals that add up;
+      - every one of the 1,467 winners matches an independent reading of the
+        price grid API;
+      - the same answer twice;
+      - the worked loan in the docs;
+      - stale after a new trade date and after a new slotting run;
+      - no price file; 409 while running; 400 / 404 / 409 on the loan route;
+      - a 50,000-loan run under 5,000 ms.
+  - Front end: 284 tests (no change). End to end: 35 tests (no change). OpenAPI spec
+    and `schema.d.ts` regenerated for the new routes.
+  - `test.ps1`: all layers passed.
+- My take:
+
 ## Step 6d, per-loan servicing and guarantee fees, and coupons from the net rate (2026-11-28)
 - Built:
   - Two new tape columns, `sfee_pct` and `gfee_pct` (percent, like the note rate),

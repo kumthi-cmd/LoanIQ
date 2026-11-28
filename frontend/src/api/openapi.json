@@ -94,6 +94,195 @@
         "title": "AskStatus",
         "type": "object"
       },
+      "BestexStatus": {
+        "description": "GET /api/bestex/status.\n\nBUSINESS: stale is true when today's price file is not the one the result was\n  priced from (stale_reason \"price_file\"), slotting has run again since\n  (\"slotting\"), or there is no price file today to compare (\"no_price_file\").\nTECH: run_at is UTC; price_file and totals are null until a run finishes.",
+        "properties": {
+          "illustrative": {
+            "default": true,
+            "title": "Illustrative",
+            "type": "boolean"
+          },
+          "price_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceFileRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "title": "Run",
+            "type": "boolean"
+          },
+          "run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run At"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "price_file",
+                  "slotting",
+                  "no_price_file"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BestexTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run",
+          "running"
+        ],
+        "title": "BestexStatus",
+        "type": "object"
+      },
+      "BestexTotals": {
+        "description": "The counts a finished run reports.\n\nBUSINESS: priced + not_priced = loans. pickup_usd (dollars, cents) and\n  pickup_bps (of priced UPB) are what best execution adds over delivering every\n  loan TBA. by_execution: winners by TBA / story family; by_side: winners at the\n  buy-up vs the buy-down coupon; model_only_winners: winners on coupons outside\n  today's traded band; options: every option priced; blocked: coupons listed\n  but not allowed (GNMA II buy-downs); not_priced_by_reason: slotting's reasons\n  plus no_price.",
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "by_execution": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExecutionBucket"
+            },
+            "title": "By Execution",
+            "type": "object"
+          },
+          "by_side": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "title": "By Side",
+            "type": "object"
+          },
+          "loans": {
+            "title": "Loans",
+            "type": "integer"
+          },
+          "model_only_winners": {
+            "title": "Model Only Winners",
+            "type": "integer"
+          },
+          "not_priced": {
+            "title": "Not Priced",
+            "type": "integer"
+          },
+          "not_priced_by_reason": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "title": "Not Priced By Reason",
+            "type": "object"
+          },
+          "options": {
+            "title": "Options",
+            "type": "integer"
+          },
+          "pickup_bps": {
+            "title": "Pickup Bps",
+            "type": "string"
+          },
+          "pickup_usd": {
+            "title": "Pickup Usd",
+            "type": "string"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "integer"
+          },
+          "priced_upb": {
+            "title": "Priced Upb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loans",
+          "priced",
+          "not_priced",
+          "priced_upb",
+          "pickup_usd",
+          "pickup_bps",
+          "model_only_winners",
+          "options",
+          "blocked",
+          "by_execution",
+          "by_side",
+          "not_priced_by_reason"
+        ],
+        "title": "BestexTotals",
+        "type": "object"
+      },
+      "BlockedOut": {
+        "description": "A coupon listed but not priced. BUSINESS: GNMA II's buy-down, with why.",
+        "properties": {
+          "coupon": {
+            "title": "Coupon",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "side_label": {
+            "title": "Side Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "side_label",
+          "coupon",
+          "reason",
+          "text"
+        ],
+        "title": "BlockedOut",
+        "type": "object"
+      },
       "Breakdowns": {
         "description": "GET /api/loans/breakdowns: the three summary panels, whole tape.\n\nTECH: programs largest balance first; note_rates in rate order, every bucket\n  present (0 when empty); dq_status in the config order, then any status the\n  config does not list.",
         "properties": {
@@ -125,6 +314,25 @@
           "dq_status"
         ],
         "title": "Breakdowns",
+        "type": "object"
+      },
+      "Bucket": {
+        "description": "BUSINESS: a count of loans and their current UPB (dollars).",
+        "properties": {
+          "loans": {
+            "title": "Loans",
+            "type": "integer"
+          },
+          "upb": {
+            "title": "Upb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loans",
+          "upb"
+        ],
+        "title": "Bucket",
         "type": "object"
       },
       "ColumnInfo": {
@@ -161,6 +369,33 @@
         "title": "ColumnInfo",
         "type": "object"
       },
+      "ExecutionBucket": {
+        "description": "BUSINESS: winners of one execution (TBA or a story family); tiers splits a\nfamily with several stories (the LLB tiers), empty otherwise.",
+        "properties": {
+          "loans": {
+            "title": "Loans",
+            "type": "integer"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "default": {},
+            "title": "Tiers",
+            "type": "object"
+          },
+          "upb": {
+            "title": "Upb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loans",
+          "upb"
+        ],
+        "title": "ExecutionBucket",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -191,6 +426,142 @@
           "loans"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "LoanBestex": {
+        "description": "GET /api/loans/{loan_id}/bestex.\n\nBUSINESS: product is the price-grid row (\"UMBS 30\"), current_month the SIFMA\n  month Current stands for (\"Dec 2026\"). options are ranked, winner first.\n  pickup_32nds and pickup_usd (dollars on current UPB) are the winner over the\n  best TBA option. stale says the result is from an older price file.",
+        "properties": {
+          "agency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agency"
+          },
+          "blocked": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BlockedOut"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "current_month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Month"
+          },
+          "current_upb": {
+            "title": "Current Upb",
+            "type": "string"
+          },
+          "illustrative": {
+            "default": true,
+            "title": "Illustrative",
+            "type": "boolean"
+          },
+          "loan_id": {
+            "title": "Loan Id",
+            "type": "string"
+          },
+          "not_priced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotPricedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "pickup_32nds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pickup 32Nds"
+          },
+          "pickup_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pickup Usd"
+          },
+          "price_file": {
+            "$ref": "#/components/schemas/PriceFileRef"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "boolean"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product"
+          },
+          "run_at": {
+            "format": "date-time",
+            "title": "Run At",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Term"
+          }
+        },
+        "required": [
+          "loan_id",
+          "run_at",
+          "price_file",
+          "stale",
+          "priced",
+          "current_upb"
+        ],
+        "title": "LoanBestex",
         "type": "object"
       },
       "LoanRecord": {
@@ -509,6 +880,30 @@
         "title": "MonthPrices",
         "type": "object"
       },
+      "NotPricedOut": {
+        "description": "Why a loan is not priced. TECH: reason is the code; short for a grid, text for a card.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "short": {
+            "title": "Short",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "short",
+          "text"
+        ],
+        "title": "NotPricedOut",
+        "type": "object"
+      },
       "NotSlotted": {
         "description": "Why a loan is not slotted. TECH: reason is the code; short for the grid, text for the card.",
         "properties": {
@@ -531,6 +926,110 @@
           "text"
         ],
         "title": "NotSlotted",
+        "type": "object"
+      },
+      "OptionOut": {
+        "description": "One ranked option, with each part of its price.\n\nBUSINESS (points per $100 unless named): aip = tba_price + payup_pts + gap_pts.\n  payup_32nds is the story's pay-up (0 for TBA); gap_bps is the excess\n  (buy-up) or shortfall (buy-down), multiple its price per 1.00 percent, and\n  gap_pts its value (+ at the buy-up coupon, - at the buy-down). vs_winner_32nds\n  is how far below the winner it is (0 for the winner). The _32nds texts are\n  rounded to the nearest 1/64 for display; the numbers are exact.",
+        "properties": {
+          "aip": {
+            "title": "Aip",
+            "type": "string"
+          },
+          "aip_32nds": {
+            "title": "Aip 32Nds",
+            "type": "string"
+          },
+          "coupon": {
+            "title": "Coupon",
+            "type": "string"
+          },
+          "execution": {
+            "title": "Execution",
+            "type": "string"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "gap_bps": {
+            "title": "Gap Bps",
+            "type": "string"
+          },
+          "gap_pts": {
+            "title": "Gap Pts",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model_only": {
+            "title": "Model Only",
+            "type": "boolean"
+          },
+          "multiple": {
+            "title": "Multiple",
+            "type": "string"
+          },
+          "payup_32nds": {
+            "title": "Payup 32Nds",
+            "type": "string"
+          },
+          "payup_pts": {
+            "title": "Payup Pts",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "side_label": {
+            "title": "Side Label",
+            "type": "string"
+          },
+          "tba_price": {
+            "title": "Tba Price",
+            "type": "string"
+          },
+          "tba_price_32nds": {
+            "title": "Tba Price 32Nds",
+            "type": "string"
+          },
+          "vs_winner_32nds": {
+            "title": "Vs Winner 32Nds",
+            "type": "string"
+          },
+          "winner": {
+            "title": "Winner",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rank",
+          "winner",
+          "side",
+          "side_label",
+          "coupon",
+          "execution",
+          "label",
+          "family",
+          "tba_price",
+          "tba_price_32nds",
+          "payup_32nds",
+          "payup_pts",
+          "gap_bps",
+          "multiple",
+          "gap_pts",
+          "aip",
+          "aip_32nds",
+          "vs_winner_32nds",
+          "model_only"
+        ],
+        "title": "OptionOut",
         "type": "object"
       },
       "PayupCell": {
@@ -641,6 +1140,47 @@
           "drop_text"
         ],
         "title": "PriceCellOut",
+        "type": "object"
+      },
+      "PriceFileRef": {
+        "description": "Which price file a result was priced from.\n\nBUSINESS: as_of is the Treasury curve's date, trade_date the New York date the\n  Current months were picked for; label is the line price screens show\n  (\"Illustrative, as of 2026-11-25\").",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "curve_status": {
+            "enum": [
+              "live",
+              "cached",
+              "fixture"
+            ],
+            "title": "Curve Status",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "trade_date",
+          "source",
+          "curve_status",
+          "label"
+        ],
+        "title": "PriceFileRef",
         "type": "object"
       },
       "PriceGrid": {
@@ -1589,6 +2129,59 @@
         "summary": "Ask Status"
       }
     },
+    "/api/bestex/run": {
+      "post": {
+        "description": "BUSINESS: price every slotted loan, streaming each step with its counts.\n\nTECH: a plain (sync) generator that FastAPI runs on a worker thread. Event\n  types: step (9), done (the new status), error (busy, not slotted, no price\n  file, or failed).",
+        "operationId": "run_bestex_api_bestex_run_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Bestex"
+      }
+    },
+    "/api/bestex/status": {
+      "get": {
+        "description": "BUSINESS: \"Priced 11:42 AM from the 2026-11-25 file\" or \"Not run\"; stale or not.",
+        "operationId": "bestex_status_api_bestex_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BestexStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Bestex Status"
+      }
+    },
     "/api/health": {
       "get": {
         "description": "BUSINESS: is the tape loaded. TECH: loan count from COUNT(*).",
@@ -1801,6 +2394,46 @@
           }
         },
         "summary": "Summary"
+      }
+    },
+    "/api/loans/{loan_id}/bestex": {
+      "get": {
+        "description": "BUSINESS: one loan's ranked options, winner first, and each part of the price.\n\nTECH: 400 for a malformed id (LN + 8 digits), 409 if best execution has not\n  run, 404 for an id not on this tape.",
+        "operationId": "loan_bestex_api_loans__loan_id__bestex_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanBestex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Loan Bestex"
       }
     },
     "/api/loans/{loan_id}/slots": {

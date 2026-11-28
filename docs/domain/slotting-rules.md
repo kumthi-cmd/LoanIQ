@@ -68,10 +68,11 @@ shortfall is always one step (50 bps). Best Execution prices both coupons.
 | GNMA II | 6.375 | 0.19 | 0.06 | 6.125 | 6.0 (12.5 bps) | 6.5 (37.5 bps) |
 | UMBS, the board's loan LN78265415 | 3.125 | 0.25 | 0.60 | 2.275 | 2.0 (27.5 bps) | 2.5 (22.5 bps) |
 
-Known simplification: GNMA II uses the same buy-up / buy-down rule as UMBS. Ginnie Mae
-has no guarantee-fee buy-up or buy-down, and its buy-down coupon breaks Ginnie's rule
-that the note rate sits 25 to 75 bps above the pool coupon (docs/decisions.md,
-2026-11-28).
+GNMA II loans get both coupons from the same rule as UMBS. Ginnie Mae has no
+guarantee-fee buy-up or buy-down, and the buy-down coupon breaks Ginnie's rule that the
+note rate sits 25 to 75 bps above the pool coupon, so Best Execution (Step 6e) lists it
+as not allowed and prices GNMA II at the buy-up coupon only
+(`docs/domain/best-execution.md`; docs/decisions.md, 2026-11-28).
 
 The arithmetic is exact: the SQL turns the note rate and both fees into whole units of
 0.0001% and rounds down with integers, because DuckDB divides DECIMALs as binary

@@ -1,6 +1,46 @@
 # Decisions
 One entry per design decision, newest first.
 
+## 2026-11-28: Best execution: every coupon x execution, highest AIP, GNMA II buy-up only
+Decision (Step 6e): best execution prices each slotted loan's options,
+{buy-up coupon, buy-down coupon} x {TBA, each spec story it fits}, from today's price
+file at the Current month, in points:
+- AIP = TBA price + pay-up / 32 + excess (percent) x buy_up_multiple (buy-up coupon)
+- AIP = TBA price + pay-up / 32 - shortfall (percent) x buy_down_multiple (buy-down)
+- One pay-up per option (no stacking). Highest AIP wins; ties go to TBA, then the
+  lower coupon, then spec_stories.toml order. Model-only cells are priced and flagged.
+- Pickup = winner's AIP - the best TBA option's AIP, in 32nds and dollars on current
+  UPB; the run's pickup in bps is total pickup $ / priced UPB x 10,000.
+- Multiples in `pricing.toml` `[bestex]`, illustrative, with no recorded source: UMBS
+  buy-up 4.0, buy-down 5.0; GNMA II buy-up 3.5, `buy_down_allowed = false`. The loader
+  requires buy-down above buy-up and one table per slotting agency.
+- Loans slotting did not slot are Not priced with slotting's reason; a coupon missing
+  from the price file is "No price".
+- Results are one shared object in memory, swapped in whole, like slotting's. They are
+  stale when today's price file differs in source, curve date or trade date, when
+  slotting has run again, or when there is no price file today.
+
+Why GNMA II has no buy-down: Ginnie Mae MBS Guide, chapter 24, Part 2 (read
+2026-11-28): a Ginnie Mae II note rate must be "at least 25 but not more than 75 basis
+points higher than the interest rate on the related securities". The tape's GNMA II
+loans carry exactly 19 bps servicing + 6 bps guaranty, so the buy-down coupon (above the
+net rate) leaves less than 25 bps. Slotting still gives GNMA II loans both coupons; best
+execution lists the buy-down as not allowed. This resolves the GNMA II part of the
+known simplification in the Step 6d entry below.
+Known simplification: the rule is per agency, not per loan; a tape with GNMA II
+servicing above the minimum would need the 25 bps window checked loan by loan.
+Why the rest: the desk's real choice is pool and coupon together, and the excess and
+shortfall are what make the two coupons comparable. TBA wins ties because it is the
+more liquid trade.
+Alternatives considered: GNMA II priced like UMBS with buy-down 4.5 (simpler, but a
+loan could win at a coupon it cannot be delivered into); storing every option of every
+loan in DuckDB (Step 6f can add the columns it needs; the detail rebuilds nothing,
+because the result keeps the ranked options).
+Speed: a 50,000-loan run takes about 3.1 to 3.7 s on the build machine, under the
+5,000 ms budget in `api.toml` `[performance]`. The slots are read from DuckDB as text
+and turned into Decimal in Python, three times faster than DuckDB's own Decimal
+conversion and just as exact.
+
 ## 2026-11-28: Per-loan servicing and guarantee fees; coupons from the net rate
 Decision (Step 6d): every loan on the tape carries its own servicing fee (`sfee_pct`)
 and guarantee fee (`gfee_pct`), in percent like `note_rate`, set in
