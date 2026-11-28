@@ -39,6 +39,9 @@ address means no CORS and, from Step 4, the Claude API key stays on the server.
   after every check passes, and switches traffic only once `/api/health` answers.
   Plan, region and settings live in that file.
 - Domain: live at https://www.loaniqlabs.com (registered at Namecheap; docs/roadmap.md).
+  Render's own address for the same service is https://loaniq-dixb.onrender.com (the
+  `-dixb` suffix is Render's, not in `render.yaml`); each deploy's record on GitHub
+  (the repo's Deployments) links to it. Use it to check a deploy if the domain is down.
 - Checks without Docker: `backend/tests/test_deploy_config.py` reads the Dockerfile,
   `.dockerignore`, `ci.yml` and `render.yaml` and fails if they drift from the app
   or from `test.ps1`.
