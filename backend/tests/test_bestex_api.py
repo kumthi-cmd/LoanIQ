@@ -313,11 +313,17 @@ def test_routes_are_in_the_openapi_spec(client: TestClient) -> None:
 
 @pytest.fixture(scope="module")
 def big_client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
-    """The app over a 50,000-loan tape (size from api.toml, fixed seed), slotted."""
+    """The app over a 50,000-loan tape (size from api.toml, fixed seed), slotted.
+
+    TECH: since Step 6g a slotting run also rebuilds Ask the Tape's copy of the tape
+      in the background (about 2 s on 50,000 loans); the fixture waits for it, so
+      the timing below measures the Best Execution run alone, not a leftover rebuild.
+    """
     folder = tmp_path_factory.mktemp("big_bestex_tape")
     gen.write_tape(gen.generate_tape(n=PERF["timing_tape_loans"], seed=7), folder)
     with TestClient(app_for(folder)) as c:
         run(c, "/api/slotting/run")
+        c.app.state.ask.tape.wait()
         yield c
 
 

@@ -1,6 +1,43 @@
 # Decisions
 One entry per design decision, newest first.
 
+## 2026-11-28: Ask the Tape learns Best Execution, read-only, stale results named
+Decision (Step 6g): Best Execution becomes a built stage of Ask the Tape
+(`agent/stages.py`).
+- **When it is known:** while its result is on the Loan Tape. A Best Execution run
+  publishes and the agent's copy is rebuilt with it; a new slotting run rebuilds the
+  copy without it ("not run" again), exactly as the Loan Tape clears its three columns.
+- **The copy follows the desk:** main.py gives the copy a `desired` function (which
+  stages the desk has run now) and calls `sync_async()` after every publish. The
+  stages are read inside the build lock, so two rebuilds started close together
+  always end on the latest state.
+- **Columns:** flat, on the one `loans` table, copied from the published result (not
+  recomputed: the copy has no price file). The three the Loan Tape shows keep its
+  names (`best_execution`, `bestex_aip`, `bestex_pickup_usd`), so "Open in Loan Tape"
+  can filter on them; eight more for the agent (`bestex_family`, `bestex_side`, ...).
+- **Tools:** `bestex_summary` (the price file, stale or not, the totals) and
+  `explain_bestex` (the hover card's ranked options), offered only while the stage is
+  known.
+- **Stale results (decided: answer from them):** the agent still answers from the last run,
+  and must say which price file it came from and that it is stale when a newer file
+  is out. The prompt tells it to call `bestex_summary` first.
+- **Read-only (decided: it cannot run it):** the agent cannot run Best Execution; it
+  points to the sidebar button.
+- **One pickup:** the run's headline pickup is now the sum of each loan's pickup in
+  cents, so it equals the sum of the Loan Tape's Pickup ($) column and of the agent's
+  `bestex_pickup_usd`. On the seeded tape it moves by 2 cents ($162,040.17 to
+  $162,040.15); the bps are unchanged (4.71).
+- **Eval:** ten new golden questions (one before the run, nine after), priced from
+  the recorded November 2026 curve on a fixed day, so their true answers never move.
+  The golden test lifts the 30-questions-per-visitor limit, as the eval script
+  already does: the set is now 40 questions.
+Why: a visitor asks about the tape they are looking at, so the agent must answer
+from the same result, and must never answer from slots that no longer exist.
+Alternatives considered: keeping the stage after a new slotting, marked stale
+(simpler, but it would describe slots that are gone); recomputing best execution in
+the agent's copy (needs the price file there, and two engines could disagree);
+letting the agent run Best Execution (it changes the shared tape for every visitor).
+
 ## 2026-11-28: Best Execution on the Loan Tape: an action, three columns, one panel
 Decision (Step 6f): Best Execution is a Loan Tape action like Product Slotting, not a
 screen. The sidebar's "6 Best Execution" is a button that opens a run dialog (confirm,

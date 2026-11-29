@@ -87,6 +87,7 @@ from app.pricing.config import load_pricing_config
 from app.pricing.sources import build_price_source
 from app.pricing.treasury import Fetch
 from app.bestex import BESTEX_GRID_COLUMNS
+from app.bestex import add_agent_columns as add_bestex_agent_columns
 from app.slotting import (GRID_COLUMNS, GRID_VIEW, SlottingRules, add_agent_columns, agent_column_labels,
                           load_slotting_rules, load_slotting_words, story_labels)
 from app.slotting_api import SlottingService
@@ -119,21 +120,66 @@ def load_labels(path: Path = LABELS_PATH) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8"))["labels"]
 
 
-def agent_contributions(rules: SlottingRules | None, words: dict[str, Any]) -> dict[str, Any]:
+def agent_contributions(rules: SlottingRules | None, words: dict[str, Any],
+                        bestex: Callable[[], bestex_api.BestexService | None] | None = None) -> dict[str, Any]:
     """What each stage adds to Ask the Tape's copy of the tape (agent/stages.py).
 
-    BUSINESS: today only Product Slotting: its flat columns, from the same rules as
-      the Loan Tape. Best execution and the later stages add theirs here.
-    TECH: stage id -> a function of the copy's write connection.
+    BUSINESS: Product Slotting's flat columns, from the same rules as the Loan Tape;
+      from Step 6g Best Execution's, from the result the Loan Tape shows. The later
+      stages add theirs here.
+    TECH: stage id -> a function of the copy's write connection. bestex returns the
+      Best Execution service when the copy is built (it is created after the agent);
+      slotting is recomputed in the copy, Best Execution is copied from its result,
+      because its prices come from a price file the copy does not have.
     """
     if rules is None:
         return {}
-    return {"slotting": lambda con: add_agent_columns(con, rules, words)}
+    out: dict[str, Any] = {"slotting": lambda con: add_agent_columns(con, rules, words)}
+    if bestex is not None:
+        def add_bestex(con: duckdb.DuckDBPyConnection) -> None:
+            service = bestex()
+            if service is None:
+                raise ValueError("Best Execution is not set up on this server")
+            add_bestex_agent_columns(con, service.agent_frame())
+        out["bestex"] = add_bestex
+    return out
 
 
 def agent_labels(labels: dict[str, str], rules: SlottingRules | None, words: dict[str, Any]) -> dict[str, str]:
-    """Labels for the agent's list_columns: the grid's, plus the agent's slot columns."""
-    return {**labels, **(agent_column_labels(rules, words) if rules else {})}
+    """Labels for the agent's list_columns: the grid's, plus the agent's slot columns
+    and, from Step 6g, its Best Execution columns (content/bestex.json)."""
+    if rules is None:
+        return dict(labels)
+    bestex_words = {k: v for k, v in bestex_api.load_bestex_words()["agent_columns"].items() if k != "_about"}
+    return {**labels, **agent_column_labels(rules, words), **bestex_words}
+
+
+def desk_stages(slotting: SlottingService, bestex: bestex_api.BestexService | None) -> frozenset[str]:
+    """BUSINESS: the stages the desk has run on this tape right now, which Ask the Tape
+      should know: the tape always; slotting once it has run; Best Execution while
+      its result is on the Loan Tape (a new slotting run clears it, Step 6g).
+    TECH: read by the agent's copy inside its build lock (tape_db.AgentTape.sync).
+    """
+    stages = {"tape"}
+    if slotting.run_at is not None:
+        stages.add("slotting")
+    if bestex is not None and bestex.current() is not None:
+        stages.add("bestex")
+    return frozenset(stages)
+
+
+def build_desk(store: LoanStore, words: dict[str, Any], fetch: Fetch | None,
+               clock: Callable[[], datetime]) -> tuple[SlottingService, bestex_api.BestexService | None]:
+    """Product Slotting and Best Execution over one store, as the app builds them.
+
+    BUSINESS: the eval script and the tests run the desk's stages exactly as the live
+      site does (Step 6g), priced from whatever price file fetch and clock give.
+    TECH: the slotting run switches the store's grid to the slotted view, as in the
+      app; nothing else is wired (no agent hooks).
+    """
+    slotting = SlottingService(store.con, store.slotting, words, on_publish=store.show_slots)
+    prices = build_pricing(store.slotting, words, fetch, clock)
+    return slotting, build_bestex(store, slotting, prices, words)
 
 
 def all_labels() -> dict[str, str]:
@@ -547,28 +593,42 @@ def create_app(data_dir: Path = gen.DEFAULT_OUT_DIR, spa_dir: Path = SPA_DIR,
         app.state.store = store
         app.state.labels = all_labels()
         words = load_slotting_words()
+        # TECH: the Best Execution service is built below, after the agent; its tools
+        #   and its contribution reach it through this function (Step 6g).
+        def bestex_now() -> bestex_api.BestexService | None:
+            return getattr(app.state, "bestex", None)
+
         app.state.ask = build_ask_service(
             data_dir / TAPE_FILE, store.columns, agent_labels(app.state.labels, store.slotting, words),
             {qid: q.where for qid, q in store.questions.items()},
             lambda: tape_summary(store), agent_config, ask_providers,
             base_columns=DEFAULT_VISIBLE_COLUMNS,
-            contributions=agent_contributions(store.slotting, words),
+            contributions=agent_contributions(store.slotting, words, bestex_now),
             grid_columns=lambda: store.grid_source()[1],
-            slotting=(store.slotting, words) if store.slotting else None)
-        # BUSINESS: Product Slotting (Step 5a): one shared result for every visitor.
-        #   When a run publishes, the Loan Tape shows the new columns and Ask the Tape
-        #   learns the Slotting stage (Step 5c), its copy rebuilt in the background.
+            slotting=(store.slotting, words) if store.slotting else None,
+            bestex=bestex_now if store.slotting else None)
+        # BUSINESS: Product Slotting (Step 5a) and Best Execution (Step 6e): one shared
+        #   result each, for every visitor. When either publishes, the Loan Tape shows
+        #   its columns and Ask the Tape's copy is rebuilt in the background with
+        #   exactly the stages the desk has run (Steps 5c and 6g): a new slotting run
+        #   brings slotting in and takes Best Execution out until it runs again.
         ask_tape = app.state.ask.tape
 
-        def published() -> None:
+        def slotting_published() -> None:
             store.show_slots()
-            ask_tape.add_stage_async("slotting")
+            ask_tape.sync_async()
 
-        app.state.slotting = SlottingService(store.con, store.slotting, words, on_publish=published)
+        def bestex_published() -> None:
+            store.show_bestex()
+            ask_tape.sync_async()
+
+        app.state.slotting = SlottingService(store.con, store.slotting, words, on_publish=slotting_published)
         app.state.prices = build_pricing(store.slotting, words, price_fetch,
                                          price_clock or (lambda: datetime.now(UTC)))
-        # BUSINESS: Best Execution (Step 6e) prices those slots from those prices.
         app.state.bestex = build_bestex(store, app.state.slotting, app.state.prices, words)
+        if app.state.bestex is not None:
+            app.state.bestex.on_publish = bestex_published
+        ask_tape.desired = lambda: desk_stages(app.state.slotting, bestex_now())
         yield
         close_ask_service(app.state.ask)
         store.con.close()

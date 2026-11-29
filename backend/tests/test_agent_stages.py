@@ -49,11 +49,11 @@ def agent_tape(tape_dir: Path, loan_store: main.LoanStore) -> Iterator[AgentTape
 
 def test_stages_follow_the_desks_order() -> None:
     """BUSINESS: tape -> slotting -> best execution -> optimization -> pooling -> trading;
-      tape and slotting are built, the rest are planned."""
+      tape, slotting and (since Step 6g) best execution are built, the rest are planned."""
     assert st.STAGE_IDS == ("tape", "slotting", "bestex", "optimization", "pooling", "trading")
-    assert [s.id for s in st.STAGES if s.built] == ["tape", "slotting"]
+    assert [s.id for s in st.STAGES if s.built] == ["tape", "slotting", "bestex"]
     states = {s.id: st.stage_state(s, frozenset({"tape"})) for s in st.STAGES}
-    assert states == {"tape": "known", "slotting": "not_run", "bestex": "planned",
+    assert states == {"tape": "known", "slotting": "not_run", "bestex": "not_run",
                       "optimization": "planned", "pooling": "planned", "trading": "planned"}
 
 
@@ -257,14 +257,17 @@ def test_open_in_loan_tape_uses_only_the_grids_columns(make_service: Any) -> Non
 
 def test_status_lists_the_stages_and_follows_a_run(tape_dir: Path) -> None:  # noqa: F811
     """BUSINESS: the screen's scope strip: slotting is "not run" until the desk runs
-      it, then "known"; later stages are "planned"."""
+      it, then "known"; best execution likewise (Step 6g), and it stays "not run"
+      after slotting alone; later stages are "planned". (test_agent_bestex.py runs
+      Best Execution too.)"""
     with TestClient(main.create_app(tape_dir)) as c:
         before = {s["id"]: s["state"] for s in c.get("/api/ask/status").json()["stages"]}
         assert before["tape"] == "known" and before["slotting"] == "not_run" and before["trading"] == "planned"
+        assert before["bestex"] == "not_run"
         c.post("/api/slotting/run")
         c.app.state.ask.tape.wait()
         after = {s["id"]: s["state"] for s in c.get("/api/ask/status").json()["stages"]}
-        assert after["slotting"] == "known" and after["bestex"] == "planned"
+        assert after["slotting"] == "known" and after["bestex"] == "not_run" and after["optimization"] == "planned"
 
 
 def test_labels_cover_every_agent_column(loan_store: main.LoanStore) -> None:  # noqa: F811

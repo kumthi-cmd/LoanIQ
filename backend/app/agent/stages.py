@@ -1,7 +1,8 @@
 """The desk's stages, and what Ask the Tape knows at each one.
 
 Where it sits:
-    a stage publishes (today: a Product Slotting run) -> agent/tape_db.AgentTape rebuilds
+    a stage publishes (a Product Slotting or, from Step 6g, a Best Execution run)
+    -> agent/tape_db.AgentTape rebuilds
     the agent's copy -> [stages] -> the system prompt, the tool list and the scope strip
     on the Ask the Tape screen (GET /api/ask/status)
 
@@ -18,8 +19,9 @@ TECH:
       "not run yet" note (agent/prompts/<id>.pending.md, sent while it is not), and the
       tools it adds (offered to the model only once it is done).
     - The columns a stage adds to the agent's copy are built where its engine lives
-      (slotting.agent_columns for Product Slotting) and registered in main.py; this
-      module only knows ids and words, so it imports nothing from the engines.
+      (slotting.add_agent_columns for Product Slotting, bestex.add_agent_columns for
+      Best Execution) and registered in main.py; this module only knows ids and
+      words, so it imports nothing from the engines.
     - The prompt is the base prompt plus those sections, in stage order. It changes
       only when a stage finishes, so it stays byte-for-byte the same between stage
       changes and prompt caching keeps working (orchestrator.py). It is cached per
@@ -41,8 +43,8 @@ TAPE = "tape"
 class Stage:
     """One stage of the desk's workflow.
 
-    BUSINESS: built is False for a stage LoanIQ has not built yet (best execution and
-      later), which the agent can only describe as coming.
+    BUSINESS: built is False for a stage LoanIQ has not built yet (optimization and
+      later, since Step 6g), which the agent can only describe as coming.
     TECH: id names the prompt files; tools are tool names from tools.TOOL_SPECS.
     """
     id: str
@@ -55,7 +57,10 @@ class Stage:
 STAGES: tuple[Stage, ...] = (
     Stage(TAPE, 1, built=True),
     Stage("slotting", 5, built=True, tools=("explain_slot",)),
-    Stage("bestex", 6, built=False),
+    # BUSINESS: Best Execution (Step 6g): known once the desk has run it on the current
+    #   slotting; a new slotting run makes it "not run" again, as the Loan Tape clears
+    #   its columns.
+    Stage("bestex", 6, built=True, tools=("bestex_summary", "explain_bestex")),
     Stage("optimization", 8, built=False),
     Stage("pooling", 8, built=False),
     Stage("trading", 7, built=False),

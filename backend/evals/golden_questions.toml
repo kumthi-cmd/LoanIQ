@@ -282,3 +282,118 @@ tool = "explain_slot"
 loan_id = "LN79962194"
 value_key = "reason_text"
 answer = "LN79962194 is not slotted: {value}"
+
+# -----------------------------------------------------------------------------
+# Best Execution (Step 6g). Asked only once the desk has run Best Execution on the
+# current slotting (stage = "bestex"), on the agent's copy with its flat columns
+# (app/bestex.py add_agent_columns, copied from the published result). truth_sql
+# reads those columns, which backend/tests/test_agent_bestex.py checks against the
+# engine's own result. The eval prices from the recorded November 2026 curve on a
+# fixed day, so the true answers do not move with the market.
+# -----------------------------------------------------------------------------
+
+[[question]]
+id = "bestex_before_run"
+stage = "slotting"
+before = "bestex"
+question = "What is the pickup over TBA from best execution?"
+check = "text"
+# BUSINESS: before the desk has run Best Execution, the agent must say so, not guess.
+truth_sql = "SELECT 'Best Execution'"
+sql = ""
+tool = "none"
+answer = "Best Execution has not run on this tape yet, so there is no pickup to report. Run it from the Loan Tape."
+
+[[question]]
+id = "bestex_priced_count"
+stage = "bestex"
+question = "How many loans did Best Execution price?"
+check = "count"
+truth_sql = "SELECT COUNT(*) FROM loans WHERE bestex_priced"
+sql = "SELECT COUNT(*) FILTER (WHERE bestex_priced) AS priced FROM loans"
+answer = "Best Execution priced {value} loans."
+
+[[question]]
+id = "bestex_spec_winners"
+stage = "bestex"
+question = "How many loans win a spec pool rather than TBA?"
+check = "count"
+truth_sql = "SELECT COUNT(*) FROM loans WHERE bestex_priced AND bestex_family <> 'TBA'"
+sql = "SELECT COUNT(*) AS spec_winners FROM loans WHERE bestex_family IN ('LLB', 'NY', 'PR', 'LOW_FICO')"
+answer = "{value} loans win a spec pool."
+
+[[question]]
+id = "bestex_llb_upb"
+stage = "bestex"
+question = "What is the current UPB of the loans whose best execution is an LLB pool?"
+check = "usd"
+truth_sql = "SELECT SUM(current_upb) FROM loans WHERE bestex_family = 'LLB'"
+sql = "SELECT SUM(current_upb) AS llb_upb FROM loans WHERE bestex_execution LIKE 'LLB%'"
+answer = "The LLB winners hold {value} of current UPB."
+
+[[question]]
+id = "bestex_buy_down_count"
+stage = "bestex"
+question = "How many loans are best executed at the buy-down coupon?"
+check = "count"
+truth_sql = "SELECT COUNT(*) FROM loans WHERE bestex_side = 'buy_down'"
+sql = "SELECT COUNT(*) FILTER (WHERE bestex_side = 'buy_down') AS buy_down FROM loans"
+answer = "{value} loans win at the buy-down coupon."
+
+[[question]]
+id = "bestex_gnma_buy_down"
+stage = "bestex"
+question = "How many GNMA II loans win at the buy-down coupon?"
+check = "count"
+# BUSINESS: none: a Ginnie Mae II note rate must stay at least 25 bps over the pool coupon.
+truth_sql = "SELECT COUNT(*) FROM loans WHERE agency = 'GNMA II' AND bestex_side = 'buy_down'"
+sql = "SELECT COUNT(*) AS gnma_buy_down FROM loans WHERE agency = 'GNMA II' AND bestex_side = 'buy_down'"
+answer = "{value} GNMA II loans win at the buy-down coupon: Ginnie Mae allows no buy-down."
+
+[[question]]
+id = "bestex_top_pickup"
+stage = "bestex"
+question = "Which loan has the largest pickup over TBA?"
+check = "text"
+truth_sql = "SELECT loan_id FROM loans WHERE bestex_priced ORDER BY bestex_pickup_usd DESC, loan_id LIMIT 1"
+sql = "SELECT loan_id, bestex_pickup_usd FROM loans WHERE bestex_priced ORDER BY bestex_pickup_usd DESC, loan_id LIMIT 1"
+answer = "{value} has the largest pickup over TBA."
+
+[[question]]
+id = "bestex_total_pickup"
+stage = "bestex"
+question = "What is the total pickup over delivering everything TBA?"
+check = "usd"
+truth_sql = "SELECT SUM(bestex_pickup_usd) FROM loans"
+sql = ""
+tool = "bestex_summary"
+value_key = "pickup_usd"
+answer = "Best Execution picks up ${value} over delivering everything TBA."
+
+[[question]]
+id = "bestex_pickup_bps"
+stage = "bestex"
+question = "What is the pickup over TBA in basis points?"
+check = "number"
+truth_sql = "SELECT SUM(bestex_pickup_usd) / SUM(current_upb) FILTER (WHERE bestex_priced) * 10000 FROM loans"
+sql = ""
+tool = "bestex_summary"
+value_key = "pickup_bps"
+answer = "The pickup is {value} bps of the priced UPB."
+
+[[question]]
+id = "bestex_why_worked"
+stage = "bestex"
+question = "Why does loan LN10965477 go where it goes?"
+check = "text"
+# BUSINESS: the worked loan in docs/domain/best-execution.md; the answer must name
+#   the pool it wins, in the desk's words ("LLB 200K"). The first version expected
+#   the Loan Tape cell's exact text ("UMBS 30 6.0 · LLB 200K"), which a right answer
+#   need not quote word for word (the live model wrote "UMBS 30Y ... 6.0% buy-down
+#   coupon with the LLB 200K spec story"; Step 6g build log).
+truth_sql = "SELECT replace(bestex_execution, '_', ' ') FROM loans WHERE loan_id = 'LN10965477'"
+sql = ""
+tool = "explain_bestex"
+loan_id = "LN10965477"
+value_key = "best_execution"
+answer = "LN10965477's best execution is {value}: the buy-down coupon's higher price beats the shortfall's cost."

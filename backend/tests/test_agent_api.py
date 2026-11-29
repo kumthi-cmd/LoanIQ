@@ -29,7 +29,7 @@ from app.agent.golden import (GoldenQuestion, fake_script, grade, load_golden, n
                               run_golden, truth)
 from app.agent.providers.fake_provider import FakeProvider, text_turn
 from scripts import eval_agent
-from tests.agent_fixtures import (agent_cfg, loan_store, make_service, tape_dir,  # noqa: F401
+from tests.agent_fixtures import (agent_cfg, bestex_desk, loan_store, make_service, tape_dir,  # noqa: F401
                                   with_budget, with_limits)
 
 
@@ -128,18 +128,25 @@ def test_ask_routes_are_in_the_openapi_spec(client: TestClient) -> None:
 # Golden questions: the release gate
 # =============================================================================
 
-def test_every_golden_question_passes_on_the_fake(make_service: Any) -> None:
+def test_every_golden_question_passes_on_the_fake(make_service: Any, bestex_desk: Any,  # noqa: F811
+                                                  agent_cfg: Any) -> None:  # noqa: F811
     """BUSINESS: every golden question's answer contains the tape's true number, at
       the stage of the desk it is about (Step 5c): the tape's questions and "slots
-      before Product Slotting has run" on the bare tape, then the six slotting
-      questions once the desk has run slotting.
+      before Product Slotting has run" on the bare tape; the slotting questions (and
+      "pickup before Best Execution has run") once the desk has run slotting; then,
+      from Step 6g, the Best Execution questions once it has run too.
 
     TECH: the Fake runs each question's reference tool (SQL through the real
-      guardrails, or explain_slot), then answers from the real result; truth_sql is
-      computed separately, on the agent's own copy, which holds every finished
-      stage's columns. About 20 tape questions, as in content/agent.md.
+      guardrails, explain_slot, bestex_summary or explain_bestex), then answers from
+      the real result; truth_sql is computed separately, on the agent's own copy,
+      which holds every finished stage's columns. About 20 tape questions, as in
+      content/agent.md. With Step 6g's questions the set is longer than one
+      visitor's daily limit (30, llm.toml), so the limit is lifted, as
+      scripts/eval_agent.py does (eval_config); the limit has its own tests.
     """
-    service = make_service(providers={"anthropic": FakeProvider()}, stages=True)
+    _, _, bestex = bestex_desk
+    cfg = with_budget(agent_cfg, questions_per_visitor_per_day=10**6)
+    service = make_service(providers={"anthropic": FakeProvider()}, cfg=cfg, stages=True, bestex=bestex)
     questions = load_golden()
 
     def ask(q: GoldenQuestion) -> Any:
@@ -149,14 +156,23 @@ def test_every_golden_question_passes_on_the_fake(make_service: Any) -> None:
     service.tape.add_stage("slotting")
     slotted = run_golden(ask, [q for q in questions if q.stage == "slotting"], service.tools.con,
                          service.tape.stages)
-    results = bare + slotted
+    service.tape.add_stage("bestex")
+    priced = run_golden(ask, [q for q in questions if q.stage == "bestex"], service.tools.con,
+                        service.tape.stages)
+    results = bare + slotted + priced
     failed = [(r.id, r.expected, r.answer) for r in results if not r.passed]
     assert failed == []
     assert 18 <= len(bare) - 1 <= 25 and "slots_before_run" in [r.id for r in bare]
     assert sorted(r.id for r in slotted) == sorted(
         ["slotted_count", "umbs_upb", "llb_85k", "ny_story", "not_slotted_delinquent", "why_not_slotted",
          # BUSINESS: Step 6d: the net rate and its excess, from each loan's own fees.
-         "umbs_wa_net_rate", "zero_excess_count"])
+         "umbs_wa_net_rate", "zero_excess_count",
+         # BUSINESS: Step 6g: after slotting, before Best Execution, the agent says so.
+         "bestex_before_run"])
+    assert sorted(r.id for r in priced) == sorted(
+        ["bestex_priced_count", "bestex_spec_winners", "bestex_llb_upb", "bestex_buy_down_count",
+         "bestex_gnma_buy_down", "bestex_top_pickup", "bestex_total_pickup", "bestex_pickup_bps",
+         "bestex_why_worked"])
     assert all(r.fallback_reason is None and r.provider == "fake" for r in results)
 
 

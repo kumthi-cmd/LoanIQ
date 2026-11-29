@@ -72,7 +72,7 @@ export type StoryFit = components["schemas"]["StoryFit"];
 /**
  * BUSINESS: has Best Execution run, from which price file, is it stale and why, its
  *   totals; and what a run would use today (price file, multiples).
- * TECH: GET /api/bestex/status. Decimals are strings ("162040.17").
+ * TECH: GET /api/bestex/status. Decimals are strings ("162040.15").
  */
 export type BestexStatus = components["schemas"]["BestexStatus"];
 /** BUSINESS: the counts and pickup a finished run reports. */

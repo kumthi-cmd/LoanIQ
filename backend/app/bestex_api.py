@@ -41,8 +41,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
 from app.agent.tools import LOAN_ID_PATTERN
-from app.bestex import (CENT, NO_PRICE, TBA, BestexRun, Blocked, LoanResult, Option, PriceBook, current_text,
-                        grid_frame, write_grid)
+from app.bestex import (CENT, NO_PRICE, TBA, BestexRun, Blocked, LoanResult, Option, PriceBook, agent_frame,
+                        current_text, grid_frame, grid_text, write_grid)
 from app.pricing.config import Execution
 from app.pricing.format32 import to_32nds
 from app.pricing.model import PriceFile
@@ -59,6 +59,11 @@ WORDS_PATH = Path(__file__).resolve().parents[2] / "content" / "bestex.json"
 def load_bestex_words(path: Path = WORDS_PATH) -> dict[str, Any]:
     """The visitor-facing words in content/bestex.json."""
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def money_text(value: Decimal) -> str:
+    """BUSINESS: dollars for the agent's lines: Decimal("162040.17") -> "$162,040.17"."""
+    return f"${value.quantize(CENT, ROUND_HALF_UP):,}"
 
 
 # =============================================================================
@@ -392,6 +397,90 @@ class BestexService:
         return LoanBestex(**base, options=[self.option_out(i, o, win) for i, o in enumerate(result.options, 1)],
                           pickup_32nds=result.pickup_pts * 32,
                           pickup_usd=result.pickup_usd.quantize(CENT, ROUND_HALF_UP))
+
+    # -- Ask the Tape's view (Step 6g) -------------------------------------------
+
+    def current(self) -> Published | None:
+        """BUSINESS: the result on the Loan Tape now: the last one, unless a new
+        slotting run has cleared it (it was priced from slots that no longer exist).
+
+        TECH: the agent knows the bestex stage exactly while this is not None
+          (main.desk_stages).
+        """
+        pub = self.published
+        return pub if pub is not None and pub.slotting_run_at == self.slotting.run_at else None
+
+    def agent_frame(self) -> Any:
+        """The agent's flat columns from the current result (bestex.agent_frame).
+
+        TECH: raises ValueError when there is none, so a rebuild that races a new
+          slotting run fails loudly (and is retried by the next sync) instead of
+          giving the agent empty columns.
+        """
+        pub = self.current()
+        if pub is None:
+            raise ValueError("Best Execution has no current result to give Ask the Tape")
+        slot_short = {code: r["short"] for code, r in self.slot_words["reasons"].items()}
+        return agent_frame(list(pub.results.values()), self.words, self.labels, slot_short)
+
+    def agent_summary(self) -> tuple[str, dict[str, Any]]:
+        """BUSINESS: what Ask the Tape's bestex_summary tool says: the price file the
+          result came from, whether it is stale and why, and the headline totals.
+        TECH: (short lines for the model, the whole status as JSON data). Raises
+          ValueError when there is no current result.
+        """
+        if self.current() is None:
+            raise ValueError("Best Execution has not run on the current slotting")
+        status = self.status()
+        w, t, pf = self.words["agent"], status.totals, status.price_file
+        assert t is not None and pf is not None  # TECH: a current result has both
+        lines = [w["price_file"].format(label=pf.label, current=pf.current, run_at=status.run_at)]
+        lines.append(w["stale"][status.stale_reason] if status.stale_reason else w["fresh"])
+        lines.append(w["totals"].format(priced=t.priced, loans=t.loans, priced_upb=money_text(t.priced_upb),
+                                        pickup_usd=money_text(t.pickup_usd), pickup_bps=t.pickup_bps))
+        lines += [w["family"].format(family=fam, loans=b.loans, upb=money_text(b.upb)) for fam, b in t.by_execution.items()]
+        lines += [w["side"].format(side=self.words["sides"][s], loans=b.loans) for s, b in t.by_side.items()]
+        lines.append(w["not_priced"].format(reasons=", ".join(
+            f"{code} {b.loans}" for code, b in t.not_priced_by_reason.items() if b.loans)))
+        lines.append(w["model_only"].format(n=t.model_only_winners))
+        data = status.model_dump(mode="json")
+        data["pickup_bps"] = str(t.pickup_bps)
+        data["pickup_usd"] = str(t.pickup_usd)
+        return "\n".join(lines), data
+
+    def agent_card(self, loan_id: str) -> tuple[str, dict[str, Any]] | None:
+        """BUSINESS: what explain_bestex says about one loan: the same ranked options
+          as the Loan Tape's hover card, as short lines.
+        TECH: None for a loan not on the tape; raises ValueError with no current result.
+        """
+        pub = self.current()
+        if pub is None:
+            raise ValueError("Best Execution has not run on the current slotting")
+        card = self.loan(pub, loan_id)
+        if card is None:
+            return None
+        w = self.words["agent"]
+        result = pub.results[loan_id]
+        slot_short = {code: r["short"] for code, r in self.slot_words["reasons"].items()}
+        text = grid_text(result, self.words, self.labels, slot_short)
+        lines = [f"{loan_id}: {text}", w["price_file"].format(label=card.price_file.label,
+                                                             current=card.current_month or card.price_file.current,
+                                                             run_at=card.run_at)]
+        if card.stale:
+            lines.append(w["card_stale"])
+        if card.not_priced:
+            lines.append(card.not_priced.text)
+        for o in card.options:
+            lines.append(w["option"].format(
+                rank=o.rank, side=o.side_label, coupon=o.coupon, execution=o.label, tba=o.tba_price_32nds,
+                payup=o.payup_32nds, gap=o.gap_pts, aip=o.aip_32nds, aip_pts=o.aip,
+                model_only=w["model_only_tag"] if o.model_only else ""))
+        lines += [f"{b.side_label} {b.coupon}: {b.text}" for b in card.blocked]
+        if card.priced:
+            lines.append(w["pickup"].format(p32=card.pickup_32nds, usd=card.pickup_usd))
+        data = card.model_dump(mode="json")
+        data["best_execution"] = text
+        return "\n".join(lines), data
 
     def option_out(self, rank: int, o: Option, winner: Option) -> OptionOut:
         """One option -> its response row."""
