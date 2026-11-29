@@ -57,7 +57,9 @@ window: note - coupon = 25 bps + excess, and the excess is under 50 bps.
 ## Pickup
     pickup (points)  = winner's AIP - the best TBA option's AIP
     pickup (32nds)   = pickup (points) x 32
-    pickup (dollars) = pickup (points) / 100 x current UPB
+    pickup (dollars) = pickup (points) / 100 x current UPB, rounded to the cent
+    run's pickup     = the sum of every loan's pickup in cents (Step 6g), so it is
+                       exactly the sum of the Loan Tape's Pickup ($) column
 
 The best TBA option is the better of the two TBA coupons, so the pickup is what spec
 pools add over delivering everything TBA at its best coupon. It is 0 when TBA wins. The
@@ -100,6 +102,16 @@ started but is far from full, so the stories earn a little.
 These numbers move with each day's Treasury curve; the tests pin them with the recorded
 November 2026 curve (`backend/tests/test_bestex_api.py`, hand-worked loans in
 `backend/tests/test_bestex.py`).
+
+## In Ask the Tape (Step 6g)
+Once Best Execution has run, Ask the Tape knows it: the agent's copy of the tape gets
+the result as flat columns (`best_execution`, `bestex_priced`, `bestex_family`,
+`bestex_side`, `bestex_coupon`, `bestex_aip`, `bestex_pickup_32nds`,
+`bestex_pickup_usd`, ...), and two tools: `bestex_summary` (the price file, stale or
+not, and the totals) and `explain_bestex` (one loan's ranked options, the same card as
+the Loan Tape's hover). The agent always names the price file and says when the result
+is stale. A new slotting run takes the stage away until Best Execution runs again. The
+agent cannot run it.
 
 ## Results and stale results
 One result for every visitor, in memory, like slotting's. It belongs to the price file

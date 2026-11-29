@@ -1,6 +1,85 @@
 # Build log
 One entry per step, newest first. Copy the template for each new step.
 
+## Step 6g, Ask the Tape learns Best Execution (2026-11-28)
+- Built:
+  - Best Execution is a built stage of Ask the Tape. Once it has run, the agent's copy
+    of the tape gets the result as flat columns: `best_execution`, `bestex_priced`,
+    `bestex_family`, `bestex_side`, `bestex_coupon`, `bestex_aip`,
+    `bestex_pickup_usd`, and more. The scope strip then reads "BestEx ✓".
+  - Two new tools:
+    - `bestex_summary`: the price file, whether it is stale, and the totals.
+    - `explain_bestex`: one loan's ranked options, from the same card as the Loan
+      Tape's hover.
+  - Prompts: a Best Execution section (the AIP formula, the tie rule, the GNMA II
+    rule, "always name the price file and say when it is stale", "you cannot run
+    it"), a one-line "not run yet" note, and a line saying the agent cannot read the
+    Price Grid and should point to that screen.
+  - The agent's copy now follows the desk: after every run it is rebuilt with exactly
+    the stages the desk has run. A new slotting run takes Best Execution away until
+    it runs again, as on the Loan Tape.
+  - Ten new golden questions (40 in all), priced from the recorded November 2026
+    curve on a fixed day, so their answers never move.
+- Desk problem it solves: a trader can ask "what's the pickup over TBA?", "how many
+  loans win a spec pool?", "which loan has the biggest pickup?" or "why does this loan
+  go into the LLB pool?" and get the Loan Tape's own answer, with the price file named.
+- My key decisions:
+  - When a newer price file is out, the agent still answers from the last run, and
+    says it is stale.
+  - The agent cannot run Best Execution; it stays read-only.
+  - Asked for the Price Grid line after seeing the live agent decline a pricing
+    question.
+  - Run the whole step through to deployment without stopping.
+- What Claude Code did:
+  - Read the 5c pattern and kept to it.
+  - The agent's copy can't recompute Best Execution (it has no price file), so its
+    columns are copied from the published result instead.
+  - Made the agent's copy read which stages to hold only once it has the build lock,
+    so two background rebuilds can't finish out of order.
+  - Made the headline pickup the sum of each loan's cents. It now equals the sum of
+    the Pickup ($) column on the Loan Tape and in the agent, to the cent. On the
+    seeded tape it moved from $162,040.17 to $162,040.15; the bps are unchanged at
+    4.71.
+  - Ran the live eval and fixed what it found:
+    - The first run scored 38 of 40, and both misses were right answers the grader
+      could not read.
+    - "Zero" written in words: the prompt's digits rule now names zero, as Step 5c
+      did for "Twenty".
+    - `bestex_why_worked` expected the cell's exact text: it now asks for the winning
+      pool ("LLB 200K"), which the model had named correctly.
+    - A second run had two old questions time out after 58 and 95 minutes, most
+      likely while the computer slept. A third run was clean.
+  - Found why one `test.ps1` run failed its 50,000-loan timing check (5.7 s against
+    5 s): the live eval was running at the same time. Alone, the run takes 2.05 s.
+    The test now also waits for the agent's leftover background rebuild before
+    timing.
+  - Updated the tests whose expectations the step changes on purpose:
+    - the stage list and the tool list;
+    - the scope strip e2e check (BestEx is "not run yet", no longer "coming");
+    - the golden test lifts the 30-questions-per-visitor limit, as the eval script
+      already does, because the set is now 40 questions.
+- What I changed after review:
+- Tests and coverage:
+  - Back end: 806 tests (16 new in `tests/test_agent_bestex.py`), coverage 98.7%.
+    They cover:
+    - every one of the 2,000 loans on the agent's copy matching the engine;
+    - the column adding up to the headline pickup;
+    - labels for every column;
+    - the prompt and tools following the stage;
+    - the summary naming the price file;
+    - the worked loan's ranked options, the GNMA II and delinquent cards;
+    - stale after a new day;
+    - the stage dropped by a new slotting and back after a rerun;
+    - `sync()` reading the stages at build time;
+    - the eval's fixed price file.
+  - Golden questions on the scripted model: 40 of 40.
+  - Front end: 312 tests (no change). End to end: 40 tests (1 new: the scope strip
+    shows BestEx ✓ after a run).
+  - Live eval on Claude Haiku 5.5 (`docs/evals/2026-11-28-6g.json`): 40 of 40, $0.012
+    in all, $0.0003 a question, 3.2 s on average, no fallbacks.
+  - `test.ps1`: all layers passed.
+- My take:
+
 ## Step 6f, Best Execution on the Loan Tape (2026-11-28)
 - Built:
   - A sidebar action, "6 Best Execution", like Product Slotting's. It is disabled

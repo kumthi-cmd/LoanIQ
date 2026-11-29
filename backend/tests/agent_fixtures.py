@@ -74,25 +74,51 @@ def make_service(tape_dir: Path, loan_store: main.LoanStore) -> Iterator[Callabl
 
     TECH: stages=True wires the desk's stages as main.py does (Step 5c): Product
       Slotting's columns and explain_slot become available once the test calls
-      service.tape.add_stage("slotting").
+      service.tape.add_stage("slotting"). bestex (Step 6g) is a Best Execution
+      service that has run (see bestex_desk); with it, its columns and tools come in
+      with service.tape.add_stage("bestex").
     """
     built: list[AskService] = []
 
     def make(providers: dict[str, LLMProvider] | None = None, cfg: AgentConfig | None = None,
-             stages: bool = False) -> AskService:
+             stages: bool = False, bestex: Any = None) -> AskService:
         words = load_slotting_words()
         rules = loan_store.slotting
+        get_bestex = (lambda: bestex) if bestex is not None else None
         service = build_ask_service(tape_dir / main.TAPE_FILE, loan_store.columns,
                                     main.agent_labels(main.load_labels(), rules, words),
                                     {k: q.where for k, q in loan_store.questions.items()},
                                     lambda: main.tape_summary(loan_store), cfg, providers,
-                                    contributions=main.agent_contributions(rules, words) if stages else None,
-                                    slotting=(rules, words) if stages and rules else None)
+                                    contributions=main.agent_contributions(rules, words, get_bestex) if stages else None,
+                                    slotting=(rules, words) if stages and rules else None,
+                                    bestex=get_bestex if stages else None)
         built.append(service)
         return service
     yield make
     for service in built:
         close_ask_service(service)
+
+
+@pytest.fixture(scope="session")
+def bestex_desk(tape_dir: Path) -> Iterator[tuple[main.LoanStore, Any, Any]]:
+    """A store of its own, slotted and best-executed on the recorded November 2026 curve.
+
+    BUSINESS: the desk's state Ask the Tape learns Best Execution from (Step 6g): the
+      same seeded tape, priced on 2026-11-27 from the 2026-11-25 Treasury curve, so
+      every true answer is fixed.
+    TECH: (store, slotting service, bestex service), built with main.build_desk as
+      the eval script does; its own store, so the shared loan_store stays unslotted.
+    """
+    from tests.pricing_fixtures import Clock, FakeTreasury, utc
+    store = main.open_store(tape_dir)
+    slotting, bestex = main.build_desk(store, load_slotting_words(), FakeTreasury(), Clock(utc(2026, 11, 27, 15)))
+    for _ in slotting.stream():
+        pass
+    for _ in bestex.stream():
+        pass
+    assert bestex.current() is not None
+    yield store, slotting, bestex
+    store.con.close()
 
 
 def events_of(service: AskService, question: str, visitor: str = "v1",

@@ -114,6 +114,20 @@ test("the Best Execution column filters like any column, with the run's count", 
   await expect(page.getByTestId("row-count")).toHaveText(`${fmt(t.by_execution.LLB.loans)} loans`);
 });
 
+test("after a run, Ask the Tape knows Best Execution", async ({ page, request }) => {
+  // BUSINESS: Step 6g: the agent's scope grows with the desk; the strip says so.
+  // TECH: the agent's copy is rebuilt in the background after the run, so the status
+  //   is polled until it reports bestex as known.
+  await ensurePriced(request);
+  await expect.poll(async () => {
+    const status = await (await request.get("/api/ask/status")).json();
+    return status.stages.find((s: { id: string }) => s.id === "bestex")?.state;
+  }).toBe("known");
+  await page.goto("/ask");
+  const strip = page.getByRole("list", { name: "What Ask the Tape knows" });
+  await expect(strip.getByRole("listitem").filter({ hasText: "BestEx" })).toContainText("✓");
+});
+
 test("a new slotting run clears Best Execution until it runs again", async ({ page, request }) => {
   await ensurePriced(request);
   // BUSINESS: prices belong to the slotting they came from.

@@ -25,7 +25,13 @@ TECH:
     deleted only when its last lease ends, so a query in flight always finishes on
     the copy it started on.
   - Rebuilds run one at a time (a second lock) and, after a publish, on a background
-    thread (add_stage_async), so the run that published is not slowed down.
+    thread (add_stage_async, sync_async), so the run that published is not slowed down.
+  - From Step 6g a stage can also be UNlearned: a new slotting run makes Best
+    Execution stale, so the copy must drop it. main.py gives the AgentTape a
+    `desired` function (which stages the desk has run, right now) and calls
+    sync_async() after every publish. The stages are read inside the build lock, so
+    two rebuilds started close together can never finish in the wrong order: the
+    last one to build always reads the latest state.
   - Every folder is new, so a stale copy can never be read; close() deletes the last.
 """
 
@@ -160,6 +166,9 @@ class AgentTape:
                  snapshot: TapeSnapshot | None = None) -> None:
         self.parquet_path = parquet_path
         self.contributions = dict(contributions or {})
+        # TECH: which stages the desk has run right now (main.py sets it, Step 6g);
+        #   None: sync() keeps the stages the copy already holds.
+        self.desired: Callable[[], frozenset[str]] | None = None
         self._lock = threading.Lock()          # TECH: guards current and the lease counts
         self._build_lock = threading.Lock()    # TECH: one rebuild at a time
         self._threads: list[threading.Thread] = []
@@ -206,10 +215,18 @@ class AgentTape:
         TECH: building happens outside the swap lock, so queries keep running on the
           old copy meanwhile. The tape stage is always included.
         """
+        return self._rebuild_with(lambda: frozenset(stages))
+
+    def _rebuild_with(self, stages: Callable[[], frozenset[str]]) -> TapeSnapshot:
+        """Rebuild with the stages `stages()` names when the build lock is held.
+
+        TECH: reading the stages inside the lock is what keeps rebuilds in order
+          (module header). The tape stage is always included.
+        """
         if self.parquet_path is None:
             raise ValueError("A fixed AgentTape cannot be rebuilt")
         with self._build_lock:
-            new = build_snapshot(self.parquet_path, frozenset(stages) | {TAPE}, self.contributions)
+            new = build_snapshot(self.parquet_path, frozenset(stages()) | {TAPE}, self.contributions)
             with self._lock:
                 old, self._current = self._current, new
                 old.retired = True
@@ -220,7 +237,17 @@ class AgentTape:
 
     def add_stage(self, stage: str) -> TapeSnapshot:
         """BUSINESS: a stage has published; rebuild the copy with it. TECH: synchronous."""
-        return self.rebuild(self.stages | {stage})
+        return self._rebuild_with(lambda: self.stages | {stage})
+
+    def sync(self) -> TapeSnapshot:
+        """BUSINESS: rebuild the copy with exactly the stages the desk has run now: a new
+        run's results come in, and a stage made stale (Best Execution after a new
+        slotting run) goes out (Step 6g).
+
+        TECH: always rebuilds, because a rerun of a stage the copy already holds
+          brings new results. Without `desired`, keeps the stages it has.
+        """
+        return self._rebuild_with(self.desired or (lambda: self.stages))
 
     def add_stage_async(self, stage: str) -> threading.Thread:
         """add_stage on a background thread. TECH: wait() joins every such thread.
@@ -228,12 +255,24 @@ class AgentTape:
         BUSINESS: if the rebuild fails, the agent keeps the copy it had (it simply does
           not learn the stage yet) and the failure is logged.
         """
+        return self._background(lambda: self.add_stage(stage), f"agent-tape-{stage}", f"with stage {stage}")
+
+    def sync_async(self) -> threading.Thread:
+        """sync on a background thread (Step 6g). TECH: as add_stage_async."""
+        return self._background(self.sync, "agent-tape-sync", "with the desk's stages")
+
+    def _background(self, job: Callable[[], object], name: str, what: str) -> threading.Thread:
+        """Run one rebuild on a daemon thread; a failure is logged, never raised.
+
+        BUSINESS: a failed rebuild keeps the copy the agent had.
+        TECH: name is the thread's; what ends the log line ("with stage slotting").
+        """
         def work() -> None:
             try:
-                self.add_stage(stage)
+                job()
             except Exception:  # noqa: BLE001 - a failed rebuild must never take the agent down
-                log.exception("Rebuilding the agent's tape with stage %s failed", stage)
-        thread = threading.Thread(target=work, name=f"agent-tape-{stage}", daemon=True)
+                log.exception("Rebuilding the agent's tape %s failed", what)
+        thread = threading.Thread(target=work, name=name, daemon=True)
         self._threads.append(thread)
         thread.start()
         return thread

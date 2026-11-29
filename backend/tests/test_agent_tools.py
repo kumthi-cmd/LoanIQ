@@ -66,10 +66,12 @@ def test_every_tool_schema_is_strict() -> None:
 
     TECH: every property required, nothing extra: the shape Claude's, OpenAI's and
       Gemini's strict modes all accept. explain_slot joined in Step 5c (offered only
-      once Product Slotting has run; test_agent_stages.py).
+      once Product Slotting has run; test_agent_stages.py), bestex_summary and
+      explain_bestex in Step 6g (once Best Execution has run; test_agent_bestex.py).
     """
     assert [t.name for t in TOOL_SPECS] == ["list_columns", "query_tape", "summarize_tape",
-                                           "lookup_term", "get_loan", "explain_slot"]
+                                           "lookup_term", "get_loan", "explain_slot",
+                                           "bestex_summary", "explain_bestex"]
     for spec in TOOL_SPECS:
         s = spec.input_schema
         assert s["type"] == "object" and s["additionalProperties"] is False

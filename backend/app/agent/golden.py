@@ -45,7 +45,10 @@ from app.agent.providers.offline_provider import fmt_usd
 
 GOLDEN_PATH = Path(__file__).resolve().parents[2] / "evals" / "golden_questions.toml"
 CHECKS = ("count", "usd", "pct", "number", "text")
-TOOLS = ("query_tape", "explain_slot", "none")
+# TECH: the Fake's reference tools. Every tool but query_tape answers from one field
+#   of its result (value_key); bestex_summary and explain_bestex from Step 6g.
+TOOLS = ("query_tape", "explain_slot", "bestex_summary", "explain_bestex", "none")
+LOAN_TOOLS = ("explain_slot", "explain_bestex")
 MAX_RELATIVE_ERROR = Decimal("0.05")
 
 # TECH: a number as a desk writes it: optional $, digits with commas, optional
@@ -71,10 +74,11 @@ class GoldenQuestion:
                   asked only once that stage has run; "tape" is always run
       before      a stage that must NOT have run yet: the question checks the agent
                   says so (e.g. slots before Product Slotting has run)
-      tool        the Fake's tool: query_tape (runs sql), explain_slot (for loan_id)
-                  or none (answers straight away)
-      loan_id     explain_slot's input
-      value_key   which field of explain_slot's result fills {value}
+      tool        the Fake's tool: query_tape (runs sql), explain_slot or
+                  explain_bestex (for loan_id), bestex_summary, or none (answers
+                  straight away)
+      loan_id     explain_slot's or explain_bestex's input
+      value_key   which field of a non-SQL tool's result fills {value}
     """
     id: str
     question: str
@@ -189,12 +193,14 @@ def fake_script(q: GoldenQuestion) -> list[Step]:
         result = next(r for m in reversed(messages) if isinstance(m, ToolResults) for r in m.results)
         if result.is_error:
             return text_turn(f"Could not answer: {result.content}")
-        if q.tool == "explain_slot":
+        if q.tool != "query_tape":
             return text_turn(q.answer.format(value=result.data[q.value_key]))
         first_row = result.data["rows"][0]
         return text_turn(q.answer.format(value=format_value(next(iter(first_row.values())), q.check)))
-    if q.tool == "explain_slot":
-        return [tool_turn(("explain_slot", {"loan_id": q.loan_id})), answer]
+    if q.tool in LOAN_TOOLS:
+        return [tool_turn((q.tool, {"loan_id": q.loan_id})), answer]
+    if q.tool == "bestex_summary":
+        return [tool_turn(("bestex_summary", {})), answer]
     return [tool_turn(("query_tape", {"title": q.id, "sql": q.sql})), answer]
 
 

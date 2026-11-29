@@ -8,13 +8,15 @@ BUSINESS:
     "Who does what" in content/agent.md: the model plans and explains, the tools do
     every calculation. A weighted average, a count or a total always comes from
     DuckDB, never from the model's arithmetic, so the numbers on screen are the
-    tape's numbers. Six tools:
+    tape's numbers. Eight tools:
       list_columns    the tape's columns, types and labels
       query_tape      one checked, read-only SELECT (sql_guard.py)
       summarize_tape  the headline numbers: count, UPB, WAC, WA FICO, WA LTV, DQ
       lookup_term     a definition from content/glossary.json
       get_loan        every field of one loan by loan_id
       explain_slot    one loan's slot card (Step 5c), once Product Slotting has run
+      bestex_summary  Best Execution's price file, staleness and totals (Step 6g)
+      explain_bestex  one loan's ranked options (Step 6g), once Best Execution has run
     The tools follow the desk (agent/stages.py): a stage's tools are offered only
     once the stage has run, and its columns are then on the agent's copy.
 
@@ -99,8 +101,21 @@ TOOL_SPECS: list[ToolSpec] = [
              "down and up coupons, each spec story with its rule and why it fits, or the "
              "reason it is not deliverable. Use this for any 'why' about one loan's slot.",
              schema({"loan_id": {"type": "string"}})),
+    ToolSpec("bestex_summary",
+             "Best Execution's result for the whole tape: the price file it was priced from "
+             "and whether it is stale, loans priced, total pickup over all-TBA ($ and bps), "
+             "winners by execution family and by coupon side, not priced by reason. Call it "
+             "first for any Best Execution question.", schema({})),
+    ToolSpec("explain_bestex",
+             "Why one loan goes where it goes, by loan_id: every option it had (coupon x TBA "
+             "or spec story), best first, with TBA price, pay-up, coupon gap and all-in price; "
+             "a coupon not allowed (GNMA II buy-down) and why; the pickup over TBA; or why it "
+             "is not priced. Use this for any 'why' about one loan's best execution.",
+             schema({"loan_id": {"type": "string"}})),
 ]
 TOOL_NAMES = {t.name for t in TOOL_SPECS}
+# TECH: the two tools that read the Best Execution service (Step 6g).
+BESTEX_TOOLS = ("bestex_summary", "explain_bestex")
 
 
 @dataclass
@@ -207,6 +222,9 @@ class TapeTools:
       grid_columns  the Loan Tape's columns right now (main.py); "Open in Loan
                  Tape" links only to these. None: the copy's own columns.
       slotting   (rules, words) for explain_slot; None leaves the tool unavailable
+      bestex     returns the Best Execution service (or None) for bestex_summary
+                 and explain_bestex (Step 6g); a function, because main.py builds
+                 that service after this one. None leaves both tools unavailable.
     """
 
     def __init__(self, tape: AgentTape | duckdb.DuckDBPyConnection, columns: ColumnTypes | None,
@@ -214,12 +232,13 @@ class TapeTools:
                  summarize: Callable[[], tuple[dict[str, Any], str]],
                  store: QueryStore, limits: Limits, base_columns: list[str] | None = None,
                  grid_columns: Callable[[], ColumnTypes] | None = None,
-                 slotting: tuple[SlottingRules, dict[str, Any]] | None = None) -> None:
+                 slotting: tuple[SlottingRules, dict[str, Any]] | None = None,
+                 bestex: Callable[[], Any] | None = None) -> None:
         self.tape = tape if isinstance(tape, AgentTape) else AgentTape.fixed(tape, columns)
         self.labels, self.glossary, self.summarize = labels, glossary, summarize
         self.store, self.limits = store, limits
         self.wanted_base = list(base_columns or [])
-        self.grid_columns, self.slotting = grid_columns, slotting
+        self.grid_columns, self.slotting, self.bestex = grid_columns, slotting, bestex
         self._local = threading.local()
 
     # -- the leased copy -------------------------------------------------------
@@ -258,7 +277,8 @@ class TapeTools:
         """BUSINESS: the tools offered to the model: a stage's tools only once it has run."""
         done = self.stages if done is None else done
         return [t for t in TOOL_SPECS if stage_info.tool_allowed(t.name, done)
-                and (t.name != "explain_slot" or self.slotting is not None)]
+                and (t.name != "explain_slot" or self.slotting is not None)
+                and (t.name not in BESTEX_TOOLS or self.bestex is not None)]
 
     @contextmanager
     def using(self) -> Iterator[TapeSnapshot]:
@@ -286,7 +306,8 @@ class TapeTools:
         """
         handlers = {"list_columns": self.list_columns, "query_tape": self.query_tape,
                     "summarize_tape": self.summarize_tape, "lookup_term": self.lookup_term,
-                    "get_loan": self.get_loan, "explain_slot": self.explain_slot}
+                    "get_loan": self.get_loan, "explain_slot": self.explain_slot,
+                    "bestex_summary": self.bestex_summary, "explain_bestex": self.explain_bestex}
         event: dict[str, Any] = {"id": call.id, "name": call.name}
         try:
             with self.using() as snap:
@@ -308,7 +329,7 @@ class TapeTools:
         event.update(status="ok", **extra)
         return ToolOutcome(ToolResult(call.id, call.name, content, data=data), event)
 
-    # -- the five tools. Each returns (text for the model, data, extra event fields).
+    # -- the tools. Each returns (text for the model, data, extra event fields).
 
     def list_columns(self, _: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
         """BUSINESS: the model's map of the tape. TECH: one line per column."""
@@ -502,6 +523,45 @@ class TapeTools:
             lines += [f"Spec story {s.label}: {s.why} (rule: {s.rule})" for s in card.stories]
             lines.append(f"{card.generic_tba} ({card.generic_note})")
         return "\n".join(lines), data, {"loan_id": loan_id}
+
+    def bestex_service(self) -> Any:
+        """TECH: the Best Execution service, or ToolFailure (not a guardrail failure)."""
+        service = self.bestex() if self.bestex else None
+        if service is None:
+            raise ToolFailure("Best Execution is not available on this tape.", rejected=False)
+        return service
+
+    def bestex_summary(self, _: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        """BUSINESS: the whole tape's best execution, with the price file it came from
+          and whether that file is still today's (Step 6g).
+
+        TECH: the same status as GET /api/bestex/status (bestex_api.agent_summary). A
+          result cleared by a new slotting run is "not run" (an honest miss).
+        """
+        try:
+            text, data = self.bestex_service().agent_summary()
+        except ValueError as exc:
+            raise ToolFailure(f"{exc}. The desk can run it from the Loan Tape.", rejected=False) from exc
+        return text, data, {}
+
+    def explain_bestex(self, args: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        """BUSINESS: why one loan goes where it goes: the same ranked options as the
+          Loan Tape's Best Execution card (Step 6g).
+
+        TECH: the loan id is checked against the pattern first; the card is built by
+          bestex_api.agent_card from the current result, never from the model.
+        """
+        loan_id = str(args["loan_id"]).strip().upper()
+        if not LOAN_ID_PATTERN.match(loan_id):
+            raise ToolFailure("A loan_id is LN followed by 8 digits, e.g. LN00012345.")
+        try:
+            found = self.bestex_service().agent_card(loan_id)
+        except ValueError as exc:
+            raise ToolFailure(f"{exc}. The desk can run it from the Loan Tape.", rejected=False) from exc
+        if found is None:
+            raise ToolFailure(f"No loan {loan_id} on this tape.", rejected=False)
+        text, data = found
+        return text, data, {"loan_id": loan_id}
 
 
 def check_input(call: ToolCall) -> None:

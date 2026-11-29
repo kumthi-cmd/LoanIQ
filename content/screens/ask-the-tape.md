@@ -19,8 +19,12 @@ Slotting – · BestEx –**, shows which stages it knows. Before Product Slotti
 a question about slots gets a plain "not run yet". Once the desk has run it, the agent
 answers from the same slots as the Loan Tape: how many loans are deliverable, the UPB
 in UMBS, the loans in each LLB tier or with the New York story, and, for one loan,
-exactly why it is or is not slotted. Best execution and the later stages join as they
-are built.
+exactly why it is or is not slotted. Once Best Execution has run too, it answers from
+the same result: the total pickup over TBA, how many loans win a spec pool or the
+buy-down coupon, the largest pickups, and, for one loan, every option it had and why
+the winner won. It always says which price file the result came from, and whether a
+newer one is out. A new slotting run clears Best Execution, for the agent as for the
+Loan Tape, until the desk runs it again. The later stages join as they are built.
 
 When the AI model isn't available, built-in rules answer instead and a small
 "Offline" banner says so. That happens when the server has no key or today's limit is
@@ -38,14 +42,17 @@ ran. Each column is as wide as its widest value, and headers wrap if needed, so 
 12 fit across without stretching.
 
 The agent's copy of the tape follows the desk's stages (`backend/app/agent/stages.py`).
-When a stage finishes (today, a Product Slotting run), the copy is rebuilt in the
-background with that stage's columns as plain, flat columns (`deliverable`, `agency`,
-`down_coupon`, `llb_tier`, `story_ny` and so on), so the one-table SQL guard stays as
+When a stage finishes (a Product Slotting or a Best Execution run), the copy is rebuilt
+in the background with exactly the stages the desk has run, as plain, flat columns
+(`deliverable`, `agency`, `down_coupon`, `llb_tier`, `story_ny`; `best_execution`,
+`bestex_family`, `bestex_pickup_usd` and so on), so the one-table SQL guard stays as
 strict as before, and swapped in; a question already running finishes on the old copy.
-The system prompt gains that stage's short section and the tool list its tools
-(`explain_slot`, the same card as the Loan Tape's hover). The copy lives in memory with
-the tape, so after a server restart the agent knows the tape again until the desk
-reruns slotting.
+Slotting's columns are recomputed from its rules; Best Execution's are copied from the
+published result, because its prices come from a price file the copy does not have.
+The system prompt gains each stage's short section and the tool list its tools
+(`explain_slot`; `bestex_summary` and `explain_bestex`, the same status and card as the
+Loan Tape's). The copy lives in memory with the tape, so after a server restart the
+agent knows the tape again until the desk reruns its stages.
 
 The screen sends the question to `POST /api/ask` and reads the answer as a stream of
 Server-Sent Events: each tool call and its result (with the SQL), any fallback, the

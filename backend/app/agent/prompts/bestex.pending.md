@@ -1,0 +1,1 @@
+Best Execution has not run on the current slotting yet, so there are no best execution, AIP or pickup columns. If asked about best execution, all-in prices, pickup or which pool a loan should go into, say that Best Execution has not run yet and that the desk can run it from the Loan Tape (after Product Slotting).

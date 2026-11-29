@@ -5,9 +5,11 @@ tape. The agent decides which data to fetch, LoanIQ's code fetches it, and the a
 explains the result. It never does the math and never sees the whole tape.
 
 It learns each step of the desk's workflow as the desk completes it: it knows the tape
-from the start, and each stage (Product Slotting today, then best execution,
+from the start, and each stage (Product Slotting and Best Execution today, then
 optimization, pooling and trading) once that stage has run, using the same results as
-the Loan Tape.
+the Loan Tape. When the desk slots the tape again, the agent forgets the old Best
+Execution until it runs again, and it always says which price file an answer came
+from, and whether a newer one is out. It only reads: it cannot run a stage.
 
 ## How it works
 1. You ask a question.
@@ -21,7 +23,8 @@ the Loan Tape.
 - **Claude:** plans and explains.
 - **LoanIQ's orchestrator:** runs the loop, checks every call, enforces the limits.
 - **Tools:** do every calculation: `list_columns`, `query_tape`, `summarize_tape`,
-  `lookup_term`, `get_loan`, and `explain_slot` once Product Slotting has run.
+  `lookup_term`, `get_loan`, `explain_slot` once Product Slotting has run, and
+  `bestex_summary` and `explain_bestex` once Best Execution has run.
 - **DuckDB:** the single source of truth.
 
 ## Cost and models

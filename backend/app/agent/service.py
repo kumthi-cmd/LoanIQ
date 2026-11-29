@@ -62,7 +62,8 @@ def build_ask_service(parquet_path: Path, columns: ColumnTypes, labels: dict[str
                       base_columns: list[str] | None = None,
                       contributions: dict[str, Contribution] | None = None,
                       grid_columns: Callable[[], ColumnTypes] | None = None,
-                      slotting: tuple[SlottingRules, dict[str, Any]] | None = None) -> AskService:
+                      slotting: tuple[SlottingRules, dict[str, Any]] | None = None,
+                      bestex: Callable[[], Any] | None = None) -> AskService:
     """Build the agent for one tape.
 
     TECH: desk_where is desk question id -> validated SQL rule (desk_questions.py).
@@ -71,8 +72,10 @@ def build_ask_service(parquet_path: Path, columns: ColumnTypes, labels: dict[str
       Injected providers replace the vendor adapters by name; offline is always
       LoanIQ's own. contributions: stage id -> how it adds its columns to the copy;
       grid_columns: the Loan Tape's columns now ("Open in Loan Tape" links);
-      slotting: (rules, words) for the explain_slot tool. columns is kept for the
-      callers' signature; the tools read their columns from the copy.
+      slotting: (rules, words) for the explain_slot tool; bestex: returns the Best
+      Execution service for its two tools (Step 6g), a function because main.py
+      builds that service later. columns is kept for the callers' signature; the
+      tools read their columns from the copy.
     """
     cfg = cfg or load_agent_config()
     words = read_json("ask-the-tape.json")
@@ -81,7 +84,7 @@ def build_ask_service(parquet_path: Path, columns: ColumnTypes, labels: dict[str
     tape = AgentTape(parquet_path, contributions or {})
     store = QueryStore(cfg.limits.query_store_size, cfg.limits.query_store_ttl_s)
     tools = TapeTools(tape, None, labels, read_json("glossary.json"), summarize, store, cfg.limits,
-                      base_columns or [], grid_columns=grid_columns, slotting=slotting)
+                      base_columns or [], grid_columns=grid_columns, slotting=slotting, bestex=bestex)
     meter = SpendMeter(cfg.budget)
     all_providers = {**build_providers(cfg, offline), **(providers or {}), "offline": offline}
     orchestrator = Orchestrator(cfg, all_providers, offline, tools, meter, words["notices"])

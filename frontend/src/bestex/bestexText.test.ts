@@ -30,7 +30,7 @@ describe("bestexText", () => {
 
   // BUSINESS: Decimal strings from the API read as a desk writes them.
   it("formats dollars and bps from Decimal strings", () => {
-    expect(dollars("162040.17")).toBe("162,040");
+    expect(dollars("162040.15")).toBe("162,040");
     expect(dollars(null)).toBe("");
     expect(bps("4.7")).toBe("4.70");
     expect(bps(undefined)).toBe("");

@@ -3,7 +3,8 @@
 Where it sits:
     `slots` table (Product Slotting, Step 5a) + today's price file (Step 6a/6b)
     + pricing.toml [bestex] -> [bestex: POST /api/bestex/run] -> one result per loan
-    -> GET /api/loans/{loan_id}/bestex (ranked options); the Loan Tape in Step 6f
+    -> GET /api/loans/{loan_id}/bestex (ranked options); the Loan Tape in Step 6f;
+    -> Ask the Tape's flat columns and two tools in Step 6g (agent_frame)
 
 BUSINESS:
     Slotting says where a loan CAN go: its agency product (UMBS 30, GNMA II 15, ...),
@@ -373,7 +374,10 @@ def summarize(results: Sequence[LoanResult], book: PriceBook) -> dict[str, Any]:
     BUSINESS: loans and UPB priced; pickup over all-TBA in dollars and bps
       (total pickup $ / priced UPB x 10,000); winners by execution and by coupon
       side; model-only winners; not priced by reason, with UPB.
-    TECH: sums are exact; dollars are rounded to cents and bps to 0.01 once, here.
+    TECH: the total pickup is the sum of each loan's pickup in cents (Step 6g), so it
+      is exactly the sum of the Loan Tape's Pickup ($) column and of Ask the Tape's
+      bestex_pickup_usd: one number however it is added up. bps are rounded to 0.01
+      once, here.
     """
     by_exec = execution_buckets(book)
     by_side = {BUY_UP: bucket(), BUY_DOWN: bucket()}
@@ -389,7 +393,7 @@ def summarize(results: Sequence[LoanResult], book: PriceBook) -> dict[str, Any]:
         if by_exec[w.family]["tiers"]:
             add(by_exec[w.family]["tiers"][w.execution], r.current_upb)
         add(by_side[w.side], r.current_upb)
-        pickup += r.pickup_usd
+        pickup += r.pickup_usd.quantize(CENT, ROUND_HALF_UP)
         model_only += w.model_only
     bps = pickup / priced["upb"] * 10_000 if priced["upb"] else Decimal(0)
     return {"loans": len(results), "priced": priced["loans"], "not_priced": len(results) - priced["loans"],
@@ -482,6 +486,89 @@ def write_grid(con: duckdb.DuckDBPyConnection, frame: pd.DataFrame) -> None:
     finally:
         cur.unregister("bestex_rows")
         cur.close()
+
+
+# =============================================================================
+# Ask the Tape's view of best execution (Step 6g)
+# =============================================================================
+# BUSINESS: once Best Execution has run, Ask the Tape can answer "what is the total
+#   pickup?", "how many loans win a spec pool?" or "why does this loan go into the LLB
+#   pool?" from the same result the Loan Tape shows.
+# TECH: the agent's SQL guard allows one table and no joins, so the result goes onto
+#   its copy of `loans` as FLAT columns, like slotting's. The three the Loan Tape also
+#   shows keep the grid's names and types, so "Open in Loan Tape" can filter on them.
+
+AGENT_COLUMNS = {
+    "best_execution": BESTEX_GRID_COLUMNS["best_execution"],
+    "bestex_priced": "BOOLEAN",
+    "bestex_not_priced_reason": "VARCHAR",
+    "bestex_execution": "VARCHAR",
+    "bestex_family": "VARCHAR",
+    "bestex_side": "VARCHAR",
+    "bestex_coupon": "DECIMAL(6,3)",
+    "bestex_aip": BESTEX_GRID_COLUMNS["bestex_aip"],
+    "bestex_pickup_32nds": "DECIMAL(10,4)",
+    "bestex_pickup_usd": BESTEX_GRID_COLUMNS["bestex_pickup_usd"],
+    "bestex_model_only": "BOOLEAN",
+}
+
+
+def agent_frame(results: Sequence[LoanResult], words: dict[str, Any], labels: dict[str, str],
+                slot_short: dict[str, str]) -> pd.DataFrame:
+    """One row per loan with the agent's flat columns, from a published result.
+
+    BUSINESS (per loan): the winner (execution, family, coupon side and coupon), its
+      AIP, the pickup in 32nds and dollars, the model-only flag; or, for a loan that
+      is not priced, the short reason in slotting's words ("Delinquent", "No price").
+    TECH: exact numbers go in as text and are cast to DECIMAL in add_agent_columns,
+      as write_grid does; pickup dollars rounded to cents, 32nds to 4 decimals.
+    """
+    def win(r: LoanResult, f: Callable[[Option], Any]) -> Any:
+        return f(r.winner) if r.priced else None
+
+    def reason(r: LoanResult) -> str | None:
+        if r.priced:
+            return None
+        return words["reasons"][NO_PRICE]["short"] if r.reason == NO_PRICE else slot_short.get(r.reason or "", r.reason)
+    return pd.DataFrame({
+        "loan_id": [r.loan_id for r in results],
+        "best_execution": [grid_text(r, words, labels, slot_short) for r in results],
+        "bestex_priced": [r.priced for r in results],
+        "bestex_not_priced_reason": [reason(r) for r in results],
+        "bestex_execution": [win(r, lambda o: o.execution) for r in results],
+        "bestex_family": [win(r, lambda o: o.family) for r in results],
+        "bestex_side": [win(r, lambda o: o.side) for r in results],
+        "bestex_coupon": [win(r, lambda o: str(o.coupon)) for r in results],
+        "bestex_aip": [win(r, lambda o: str(o.aip)) for r in results],
+        "bestex_pickup_32nds": [str((r.pickup_pts * 32).quantize(Decimal("0.0001"))) if r.priced else None
+                                for r in results],
+        "bestex_pickup_usd": [str(r.pickup_usd.quantize(CENT, ROUND_HALF_UP)) if r.priced else None for r in results],
+        "bestex_model_only": [win(r, lambda o: o.model_only) for r in results],
+    })
+
+
+def add_agent_columns(con: duckdb.DuckDBPyConnection, frame: pd.DataFrame) -> None:
+    """Add Best Execution's flat columns to the agent's copy of `loans`.
+
+    BUSINESS: the same result as the Loan Tape's three columns and hover card.
+    TECH: runs on the copy's WRITE connection while it is built (tape_db.py), after
+      slotting's columns. `loans` is rebuilt as the tape plus these columns (a LEFT
+      JOIN, so every loan stays), with the text cast to exact DECIMALs. Raises
+      ValueError if a column would clash with one already on the copy.
+    """
+    existing = [r[0] for r in con.execute("DESCRIBE loans").fetchall()]
+    clash = set(existing) & set(AGENT_COLUMNS)
+    if clash:
+        raise ValueError(f"Best execution: agent columns clash with existing columns: {sorted(clash)}")
+    cols = ", ".join(f"CAST(b.{name} AS {kind}) AS {name}" for name, kind in AGENT_COLUMNS.items())
+    con.register("bestex_agent_rows", frame)
+    try:
+        con.execute(f"CREATE TABLE _agent_loans AS SELECT l.*, {cols} FROM loans l "
+                    "LEFT JOIN bestex_agent_rows b USING (loan_id)")
+    finally:
+        con.unregister("bestex_agent_rows")
+    con.execute("DROP TABLE loans")
+    con.execute("ALTER TABLE _agent_loans RENAME TO loans")
 
 
 # =============================================================================

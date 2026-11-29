@@ -18,7 +18,11 @@ TECH:
     $0.13 on Claude Sonnet 5.5 (measured 2026-11-25, docs/evals/2026-11-25.json).
     --max-usd caps the run: past it, built-in rules answer and those questions are
     marked as fallbacks. The tape is the seeded default in data\ (generated if
-    missing). Every model gets the same questions and the same tape.
+    missing). Every model gets the same questions and the same tape. From Step 6g
+    the desk's stages are run as on the live site (Product Slotting, then Best
+    Execution), priced from the recorded November 2026 Treasury curve on a fixed
+    day (recorded_fetch, EVAL_CLOCK), so the Best Execution answers never move with
+    the market and nothing is fetched from Treasury.
     Output uses PASS / FAIL, not symbols, so Windows PowerShell 5.1 prints it.
     Exit codes: 0 the run finished; 1 no API key is set; 2 every answer on a model
     came from the built-in rules (a rejected key, say), so the model was never
@@ -32,6 +36,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -46,9 +51,27 @@ from app.agent.golden import GoldenResult, fake_script, load_golden, run_golden 
 from app.agent.providers.fake_provider import FakeProvider  # noqa: E402
 from app.agent.service import AskService, build_ask_service, close_ask_service  # noqa: E402
 from app.agent.stages import STAGE_IDS, TAPE  # noqa: E402
+from app.pricing.treasury import FALLBACK_CURVE_PATH  # noqa: E402
 from app.slotting import load_slotting_words  # noqa: E402
 
 EVAL_VISITOR = "eval"
+
+
+def recorded_fetch(_url: str) -> bytes:
+    """BUSINESS: the price file's Treasury curve, always the recorded November 2026 month.
+
+    TECH: stands in for the HTTPS fetch (app/pricing/treasury.py), whatever month is
+      asked; the curve used is the last day on or before the eval's day (2026-11-25).
+    """
+    return FALLBACK_CURVE_PATH.read_bytes()
+
+
+def EVAL_CLOCK() -> datetime:  # noqa: N802 - a constant-like clock
+    """BUSINESS: the eval's New York day: Friday 2026-11-27, Current = Dec 2026.
+
+    TECH: an aware UTC datetime, like datetime.now(UTC), fixed.
+    """
+    return datetime(2026, 11, 27, 15, tzinfo=UTC)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -149,6 +172,25 @@ def run_model(service: AskService, args: argparse.Namespace, questions: list) ->
     return results
 
 
+def run_desk(store: main.LoanStore, words: dict[str, Any]) -> Any:
+    """Run Product Slotting and Best Execution on the eval's tape; return Best Execution.
+
+    BUSINESS: the agent learns each stage from the desk's own result, as on the live
+      site (Step 6g). None if this tape has no slotting rules or no prices.
+    TECH: the services' streams are drained here; the agent's copy takes each stage
+      in run_model (tape.add_stage), after its earlier stages' questions.
+    """
+    if store.slotting is None:
+        return None
+    slotting, bestex = main.build_desk(store, words, recorded_fetch, EVAL_CLOCK)
+    for _ in slotting.stream():
+        pass
+    if bestex is not None:
+        for _ in bestex.stream():
+            pass
+    return bestex if bestex is not None and bestex.current() is not None else None
+
+
 def main_cli(argv: list[str] | None = None) -> int:
     """Run the evaluation.
 
@@ -160,18 +202,21 @@ def main_cli(argv: list[str] | None = None) -> int:
     base = load_agent_config()
     questions = [q for q in load_golden() if not args.only or q.id in args.only]
     store = main.open_store(args.data_dir)
+    words = load_slotting_words()
+    bestex = run_desk(store, words)
     report: list[dict[str, Any]] = []
     try:
         for model in args.models or [base.tasks["tape_query"].model]:
             cfg = eval_config(base, model, args)
-            words = load_slotting_words()
             service = build_ask_service(args.data_dir / main.TAPE_FILE, store.columns,
                                         main.agent_labels(main.all_labels(), store.slotting, words),
                                         {k: q.where for k, q in store.questions.items()},
                                         lambda: main.tape_summary(store), cfg,
                                         base_columns=main.DEFAULT_VISIBLE_COLUMNS,
-                                        contributions=main.agent_contributions(store.slotting, words),
-                                        slotting=(store.slotting, words) if store.slotting else None)
+                                        contributions=main.agent_contributions(store.slotting, words,
+                                                                               lambda: bestex),
+                                        slotting=(store.slotting, words) if store.slotting else None,
+                                        bestex=(lambda: bestex) if bestex else None)
             try:
                 route = cfg.tasks["tape_query"]
                 if not args.fake and not service.orchestrator.providers[route.provider].available():

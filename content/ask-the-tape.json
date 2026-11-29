@@ -93,6 +93,14 @@
       {
         "name": "explain_slot",
         "what": "Why one loan is or is not slotted: its pool, coupons and stories. Once Product Slotting has run."
+      },
+      {
+        "name": "bestex_summary",
+        "what": "Best Execution's totals: pickup over TBA, winners, the price file and whether it is stale. Once Best Execution has run."
+      },
+      {
+        "name": "explain_bestex",
+        "what": "Why one loan goes where it goes: every option, best first, with each part of its price. Once Best Execution has run."
       }
     ],
     "guardrailsTitle": "Guardrails",

@@ -8,7 +8,7 @@
  *   "1,467 of 2,000 loans priced: 1,179 TBA, 288 in a spec pool"; "$162,040 · 4.71 bps".
  *   Every number is the API's; every word is content's.
  * TECH: pure functions, so they are tested without a screen. The API sends Decimals
- *   as strings ("162040.17"); money is shown with commas and no cents, bps with two
+ *   as strings ("162040.15"); money is shown with commas and no cents, bps with two
  *   decimals, multiples with one, as the commentary does.
  */
 import type { BestexStatus, BestexTotals } from "../api/types";
@@ -19,7 +19,7 @@ const { dialog } = bestexContent;
 const ONE_DECIMAL = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const TWO_DECIMALS = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** BUSINESS: dollars from a Decimal string: "162040.17" -> "162,040". */
+/** BUSINESS: dollars from a Decimal string: "162040.15" -> "162,040". */
 export function dollars(value: string | number | null | undefined): string {
   return formatNumber(value === null || value === undefined ? null : Number(value), "money");
 }

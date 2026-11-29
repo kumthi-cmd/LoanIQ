@@ -4,7 +4,7 @@
  * BUSINESS: the seeded tape's real run on the 2026-11-25 price file, copied from the
  *   API (backend/tests/test_bestex_api.py and test_bestex_grid.py check these numbers
  *   against the engine): 1,467 of 2,000 priced, 1,179 TBA and 288 in a spec pool, 847
- *   at the buy-down coupon, pickup $162,040.17 (4.71 bps). Cards: the worked loan
+ *   at the buy-down coupon, pickup $162,040.15 (4.71 bps). Cards: the worked loan
  *   LN10965477 (docs/domain/best-execution.md), a GNMA II loan with its buy-down not
  *   allowed, and a delinquent loan that is not priced.
  * TECH: test data only; no screen imports it. Shapes are the generated API types, so
@@ -34,7 +34,7 @@ export const RUN: BestexStatus = {
   run: true, running: false, run_at: "2026-11-28T22:55:06Z", price_file: PRICE_FILE, stale: false,
   stale_reason: null, today: PRICE_FILE, multiples: MULTIPLES, illustrative: true,
   totals: {
-    loans: 2000, priced: 1467, not_priced: 533, priced_upb: "344366902.64", pickup_usd: "162040.17",
+    loans: 2000, priced: 1467, not_priced: 533, priced_upb: "344366902.64", pickup_usd: "162040.15",
     pickup_bps: "4.71", model_only_winners: 100, options: 4753, blocked: 455,
     by_execution: {
       TBA: { ...bucket(1179, "272335995.86"), tiers: {} },
